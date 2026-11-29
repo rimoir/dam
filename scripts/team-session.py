@@ -242,6 +242,47 @@ def _refresh_text(original: str, active) -> str:
     return "".join(pieces)
 
 
+_BOARD_EDIT = re.compile(
+    r"^(- [0-9]+: 상태 )([^,\n]+)(, 담당 )([^,\n]+)(, 막힘 )([^,\n]+)(.*)$"
+)
+
+
+def work_id_from_pr_body(body: str) -> str | None:
+    for line in body.splitlines():
+        text = line.strip()
+        if "/issues/" not in text:
+            continue
+        tail = text.rstrip("/").split("/")[-1]
+        if tail.isdigit():
+            return tail
+    return None
+
+
+def mark_board(root: Path, work_id: str, block: str, status: str | None = None) -> None:
+    path = root / ".team" / "board.md"
+    if not path.is_file():
+        return
+    reason = " ".join(block.replace(",", " ").split()) or "없음"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    out: list[str] = []
+    changed = False
+    for line in lines:
+        bare = line.rstrip("\n")
+        ending = "\n" if line.endswith("\n") else ""
+        match = _BOARD_EDIT.fullmatch(bare)
+        if match is None or bare.split(":", 1)[0][2:] != work_id:
+            out.append(line)
+            continue
+        new_status = status if status is not None else match.group(2)
+        out.append(
+            f"{match.group(1)}{new_status}{match.group(3)}{match.group(4)}"
+            f"{match.group(5)}{reason}{match.group(7)}{ending}"
+        )
+        changed = True
+    if changed:
+        path.write_text("".join(out), encoding="utf-8")
+
+
 def refresh_board(root: Path, tracker=None) -> None:
     path = root / ".team" / "board.md"
     if not path.is_file():
@@ -291,9 +332,22 @@ def run_worker_merge(root: Path, number: int) -> str:
         now=datetime.now(timezone.utc),
         mergeable=mergeable,
     )
+    work_id = work_id_from_pr_body(body)
     if reason:
+        if work_id and (
+            reason.startswith("검증한 헤드가")
+            or reason.startswith("검사가 실패했다")
+            or reason.startswith("충돌이")
+        ):
+            mark_board(root, work_id, reason)
         raise SystemExit(reason)
     tracker.merge_squash(number, head.strip(), commanded=True)
+    if work_id and (root / ".team" / "board.md").is_file():
+        mark_board(root, work_id, "없음", status="완료")
+        try:
+            refresh_board(root, tracker)
+        except IssueTrackerError:
+            pass
     return f"머지 {head.strip()}\n"
 
 
