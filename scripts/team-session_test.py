@@ -1027,6 +1027,16 @@ if "merge" in args:
         sys.stderr.write(os.environ["GH_FAIL"] + "\\n")
         sys.exit(1)
     sys.exit(0)
+if len(args) >= 3 and args[0] == "issue" and args[1] == "view":
+    sys.stdout.write(
+        '{"state":"CLOSED","closedByPullRequestsReferences":[{"number":99,"state":"MERGED"}]}'
+    )
+    sys.exit(0)
+if len(args) >= 2 and args[0] == "pr" and args[1] == "list":
+    sys.stdout.write(
+        '[{"number":99,"state":"MERGED","body":"Closes #85","closingIssuesReferences":[{"number":85}]}]'
+    )
+    sys.exit(0)
 sys.stderr.write("거절된 gh 호출\\n")
 sys.exit(3)
 """,
@@ -1136,6 +1146,57 @@ class WorkerMergeTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("만든 세션 id가 없다", result.stderr)
                 self.assertNotIn("pr merge", self._gh())
+
+    def _board(self, text: str) -> None:
+        folder = self.root / ".team"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "board.md").write_text(text, encoding="utf-8")
+
+    def _board_text(self) -> str:
+        return (self.root / ".team" / "board.md").read_text(encoding="utf-8")
+
+    def test_head_change_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(comments=[review_comment(VERIFIER_SESSION, OTHER_HEAD)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("검증한 헤드가 PR 헤드와 다르다", result.stderr)
+        self.assertNotIn("pr merge", self._gh())
+        text = self._board_text()
+        self.assertIn("막힘 검증한 헤드가 PR 헤드와 다르다", text)
+        self.assertNotIn("막힘 없음", text)
+
+    def test_failed_check_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(
+            checks=check_rows("FAILURE"),
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("검사가 실패했다", result.stderr)
+        self.assertNotIn("pr merge", self._gh())
+        self.assertIn("막힘 검사가 실패했다: python test", self._board_text())
+
+    def test_conflict_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(
+            mergeable="CONFLICTING",
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("충돌", result.stderr)
+        self.assertNotIn("pr merge", self._gh())
+        self.assertIn("막힘 충돌이 있어 머지할 수 없다", self._board_text())
+
+    def test_merged_board_matches_closed_issue(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pr merge", self._gh())
+        text = self._board_text()
+        self.assertIn("상태 완료", text)
+        self.assertIn("GitHub 닫힘", text)
+        self.assertNotIn("상태 시작", text)
+        self.assertNotIn("GitHub 검토 중", text)
 
     def test_missing_author_session_does_not_merge(self) -> None:
         result = self._run(
