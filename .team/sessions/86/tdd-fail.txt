@@ -1,0 +1,37 @@
+FFFF
+======================================================================
+FAIL: test_head_change_blocks_without_merge (__main__.WorkerMergeTest.test_head_change_blocks_without_merge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/agent/repos/dam/scripts/team-session_test.py", line 1165, in test_head_change_blocks_without_merge
+    self.assertIn("막힘 검증한 헤드가 PR 헤드와 다르다", text)
+AssertionError: '막힘 검증한 헤드가 PR 헤드와 다르다' not found in '- 85: 상태 시작, 담당 dev, 막힘 없음\n'
+
+======================================================================
+FAIL: test_failed_check_blocks_without_merge (__main__.WorkerMergeTest.test_failed_check_blocks_without_merge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/agent/repos/dam/scripts/team-session_test.py", line 1177, in test_failed_check_blocks_without_merge
+    self.assertIn("막힘 검사가 실패했다: python test", self._board_text())
+AssertionError: '막힘 검사가 실패했다: python test' not found in '- 85: 상태 시작, 담당 dev, 막힘 없음\n'
+
+======================================================================
+FAIL: test_conflict_blocks_without_merge (__main__.WorkerMergeTest.test_conflict_blocks_without_merge)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/agent/repos/dam/scripts/team-session_test.py", line 1188, in test_conflict_blocks_without_merge
+    self.assertIn("막힘 충돌이 있어 머지할 수 없다", self._board_text())
+AssertionError: '막힘 충돌이 있어 머지할 수 없다' not found in '- 85: 상태 시작, 담당 dev, 막힘 없음\n'
+
+======================================================================
+FAIL: test_merged_board_matches_closed_issue (__main__.WorkerMergeTest.test_merged_board_matches_closed_issue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/agent/repos/dam/scripts/team-session_test.py", line 1196, in test_merged_board_matches_closed_issue
+    self.assertIn("상태 완료", text)
+AssertionError: '상태 완료' not found in '- 85: 상태 시작, 담당 dev, 막힘 없음\n'
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.336s
+
+FAILED (failures=4)

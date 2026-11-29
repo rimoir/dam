@@ -235,7 +235,7 @@ class GithubIssueTracker:
                 "--repo",
                 self.slug,
                 "--json",
-                "headRefOid,createdAt,mergeable,body,comments",
+                "headRefOid,createdAt,mergeable,state,body,comments",
             ]
         )
         if result.code != 0:

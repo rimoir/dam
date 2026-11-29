@@ -242,6 +242,47 @@ def _refresh_text(original: str, active) -> str:
     return "".join(pieces)
 
 
+_BOARD_EDIT = re.compile(
+    r"^(- [0-9]+: 상태 )([^,\n]+)(, 담당 )([^,\n]+)(, 막힘 )([^,\n]+)(.*)$"
+)
+
+
+def work_id_from_pr_body(body: str) -> str | None:
+    for line in body.splitlines():
+        text = line.strip()
+        if "/issues/" not in text:
+            continue
+        tail = text.rstrip("/").split("/")[-1]
+        if tail.isdigit():
+            return tail
+    return None
+
+
+def mark_board(root: Path, work_id: str, block: str, status: str | None = None) -> None:
+    path = root / ".team" / "board.md"
+    if not path.is_file():
+        return
+    reason = " ".join(block.replace(",", " ").split()) or "없음"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    out: list[str] = []
+    changed = False
+    for line in lines:
+        bare = line.rstrip("\n")
+        ending = "\n" if line.endswith("\n") else ""
+        match = _BOARD_EDIT.fullmatch(bare)
+        if match is None or bare.split(":", 1)[0][2:] != work_id:
+            out.append(line)
+            continue
+        new_status = status if status is not None else match.group(2)
+        out.append(
+            f"{match.group(1)}{new_status}{match.group(3)}{match.group(4)}"
+            f"{match.group(5)}{reason}{match.group(7)}{ending}"
+        )
+        changed = True
+    if changed:
+        path.write_text("".join(out), encoding="utf-8")
+
+
 def refresh_board(root: Path, tracker=None) -> None:
     path = root / ".team" / "board.md"
     if not path.is_file():
@@ -258,6 +299,44 @@ def refresh_board(root: Path, tracker=None) -> None:
         handle.truncate()
 
 
+def pull_request_kind(state: object) -> str:
+    if state == "MERGED":
+        return "MERGED"
+    if state == "OPEN" or state is None:
+        return "OPEN"
+    return "other"
+
+
+def finish_merged_board(
+    root: Path,
+    tracker,
+    work_id: str | None,
+    sha: str,
+    *,
+    just_merged: bool,
+) -> str:
+    lead = f"머지 {sha}" if just_merged else f"이미 머지됨 {sha}"
+    if not work_id or not (root / ".team" / "board.md").is_file():
+        return f"{lead}\n"
+    try:
+        status = tracker.read_status(int(work_id))
+    except (IssueTrackerError, SystemExit) as exc:
+        detail = str(exc).strip() or "현황판을 읽지 못했다"
+        raise SystemExit(f"{lead}\n현황판 갱신이 실패했다: {detail}\n다시 실행하라") from None
+    if status.issue_closed:
+        mark_board(root, work_id, "없음", status="완료")
+    else:
+        mark_board(root, work_id, "PR은 머지됐지만 이슈가 열려 있다")
+    try:
+        refresh_board(root, tracker)
+    except (IssueTrackerError, SystemExit) as exc:
+        detail = str(exc).strip() or "현황판을 읽지 못했다"
+        raise SystemExit(f"{lead}\n현황판 갱신이 실패했다: {detail}\n다시 실행하라") from None
+    if not status.issue_closed:
+        raise SystemExit("PR은 머지됐지만 이슈가 열려 있다")
+    return f"{lead}\n"
+
+
 def run_worker_merge(root: Path, number: int) -> str:
     tracker = load_tracker(root)
     view = tracker.read_pull_request(number)
@@ -270,6 +349,21 @@ def run_worker_merge(root: Path, number: int) -> str:
         raise SystemExit("PR을 읽지 못했다")
     if not isinstance(body, str) or not isinstance(raw_comments, list):
         raise SystemExit("PR을 읽지 못했다")
+    work_id = work_id_from_pr_body(body)
+    kind = pull_request_kind(view.get("state"))
+    if kind == "MERGED":
+        return finish_merged_board(
+            root,
+            tracker,
+            work_id,
+            head.strip(),
+            just_merged=False,
+        )
+    if kind != "OPEN":
+        reason = "PR이 머지되지 않고 닫혀 있다"
+        if work_id:
+            mark_board(root, work_id, reason)
+        raise SystemExit(reason)
     comments: list[str] = []
     for item in raw_comments:
         if isinstance(item, dict) and isinstance(item.get("body"), str):
@@ -292,9 +386,21 @@ def run_worker_merge(root: Path, number: int) -> str:
         mergeable=mergeable,
     )
     if reason:
+        if work_id and (
+            reason.startswith("검증한 헤드가")
+            or reason.startswith("검사가 실패했다")
+            or reason.startswith("충돌이")
+        ):
+            mark_board(root, work_id, reason)
         raise SystemExit(reason)
     tracker.merge_squash(number, head.strip(), commanded=True)
-    return f"머지 {head.strip()}\n"
+    return finish_merged_board(
+        root,
+        tracker,
+        work_id,
+        head.strip(),
+        just_merged=True,
+    )
 
 
 def run_worker_push(
