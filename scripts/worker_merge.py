@@ -15,16 +15,15 @@ _SHA = re.compile(r"^[0-9a-f]{40}$")
 
 def author_session_from_body(body: str) -> str | None:
     lines = body.splitlines()
+    labeled = [line for line in lines if line.startswith("세션 id:")]
+    if len(labeled) != 1:
+        return None
     for index, line in enumerate(lines):
         if not _ISSUE_URL.fullmatch(line.strip()):
             continue
-        if index + 1 >= len(lines):
+        if index + 1 >= len(lines) or lines[index + 1] != labeled[0]:
             return None
-        nxt = lines[index + 1]
-        prefix = "세션 id:"
-        if not nxt.startswith(prefix):
-            return None
-        value = nxt[len(prefix) :].strip()
+        value = labeled[0][len("세션 id:") :].strip()
         if not valid_session_id(value):
             return None
         return value
