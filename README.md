@@ -79,7 +79,7 @@ codex
 
 ## 이슈로 작업 시작
 
-작업ID가 이슈 번호이면 `python3 scripts/team-session.py new <번호>`가 issue-tracker 어댑터로 그 이슈를 읽는다. 기본 선택은 github이고, 사람이 이미 로그인한 `gh`만 쓴다. 새 토큰은 만들지 않는다. GitHub에 쓰는 동작은 사람이 직접 명령했을 때 그 어댑터를 통한다. ADR 0007 조건 안의 워커가 통하는 것은 그 결정이 허용한 동작뿐이다. 제목과 이슈 링크는 task.md 목표에, 완료 기준 목록은 완료 기준 칸에 들어간다. 날짜형 작업ID는 이슈를 읽지 않는다. 이미 있는 노트는 덮어쓰지 않는다. 이슈를 읽지 못하면 이유를 알리고 노트를 만들지 않는다.
+작업ID가 이슈 번호이면 `python3 scripts/team-session.py new <번호>`가 issue-tracker 어댑터로 그 이슈를 읽는다. 기본 선택은 github이고, 사람이 이미 로그인한 `gh`만 쓴다. 데브와 워커는 스스로 새 토큰은 만들지 않는다. 발급·저장·회수는 HR P이고 값은 남기지 않는다. 결정은 `docs/adr/0014-dam-scoped-token.md`다. GitHub에 쓰는 동작은 사람이 직접 명령했을 때 그 어댑터를 통한다. ADR 0007 조건 안의 워커가 통하는 것은 그 결정이 허용한 동작뿐이다. 제목과 이슈 링크는 task.md 목표에, 완료 기준 목록은 완료 기준 칸에 들어간다. 날짜형 작업ID는 이슈를 읽지 않는다. 이미 있는 노트는 덮어쓰지 않는다. 이슈를 읽지 못하면 이유를 알리고 노트를 만들지 않는다.
 
 선택 파일은 `.team/adapters.lock`의 `issue-tracker` 키다. 파일이 없으면 github다. 토큰은 적지 않는다. 결정은 `docs/adr/0004-m3-scope.md`, `docs/adr/0005-adapter-choice.md`다.
 
