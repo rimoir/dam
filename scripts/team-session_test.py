@@ -1036,8 +1036,12 @@ if len(args) >= 3 and args[0] == "issue" and args[1] == "view":
     if os.environ.get("GH_ISSUE_FAIL"):
         sys.stderr.write("issue view failed\\n")
         sys.exit(1)
+    state = os.environ.get("GH_ISSUE_STATE", "CLOSED")
+    if state not in ("OPEN", "CLOSED"):
+        state = "CLOSED"
+    closed_by = [] if state == "OPEN" else [{"number": 99, "state": "MERGED"}]
     sys.stdout.write(
-        '{"state":"CLOSED","closedByPullRequestsReferences":[{"number":99,"state":"MERGED"}]}'
+        json.dumps({"state": state, "closedByPullRequestsReferences": closed_by})
     )
     sys.exit(0)
 if len(args) >= 2 and args[0] == "pr" and args[1] == "list":
@@ -1253,6 +1257,47 @@ class WorkerMergeTest(unittest.TestCase):
         self.assertIn("막힘 없음", text)
         self.assertIn("GitHub 닫힘", text)
         self.assertNotIn("충돌", text)
+
+    def test_merged_open_issue_is_not_done(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        merge_fixture(
+            self.root,
+            mergeable="UNKNOWN",
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        payload = json.loads((self.root / "pr.json").read_text(encoding="utf-8"))
+        payload["state"] = "MERGED"
+        (self.root / "pr.json").write_text(json.dumps(payload), encoding="utf-8")
+        os.environ["GH_ISSUE_STATE"] = "OPEN"
+        try:
+            result = worker_merge(self.root, "99")
+        finally:
+            os.environ.pop("GH_ISSUE_STATE", None)
+        self.assertNotIn("pr merge", self._gh())
+        text = self._board_text()
+        self.assertNotIn("상태 완료", text)
+        self.assertIn("상태 시작", text)
+        self.assertIn("막힘 PR은 머지됐지만 이슈가 열려 있다", text)
+        self.assertIn("이슈가 열려 있다", result.stderr)
+
+    def test_closed_unmerged_does_not_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        merge_fixture(
+            self.root,
+            mergeable="MERGEABLE",
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        payload = json.loads((self.root / "pr.json").read_text(encoding="utf-8"))
+        payload["state"] = "CLOSED"
+        (self.root / "pr.json").write_text(json.dumps(payload), encoding="utf-8")
+        result = worker_merge(self.root, "99")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("pr merge", self._gh())
+        self.assertIn("PR이 머지되지 않고 닫혀 있다", result.stderr)
+        text = self._board_text()
+        self.assertNotIn("상태 완료", text)
+        self.assertIn("상태 시작", text)
+        self.assertIn("막힘 PR이 머지되지 않고 닫혀 있다", text)
 
     def test_other_refusals_leave_board_unchanged(self) -> None:
         original = "- 85: 상태 시작, 담당 dev, 막힘 없음\n"

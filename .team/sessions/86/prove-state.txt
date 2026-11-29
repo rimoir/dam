@@ -1,0 +1,41 @@
+## MERGED 이슈 열림
+exit 1
+stderr PR은 머지됐지만 이슈가 열려 있다
+stdout 
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 PR은 머지됐지만 이슈가 열려 있다, GitHub 완료
+
+## CLOSED MERGEABLE
+exit 1
+stderr PR이 머지되지 않고 닫혀 있다
+stdout 
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 PR이 머지되지 않고 닫혀 있다
+
+## 헤드 변경
+exit 1
+stderr 검증한 헤드가 PR 헤드와 다르다
+stdout 
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 검증한 헤드가 PR 헤드와 다르다
+
+## 검사 실패
+exit 1
+stderr 검사가 실패했다: python test
+stdout 
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 검사가 실패했다: python test
+
+## 충돌
+exit 1
+stderr 충돌이 있어 머지할 수 없다
+stdout 
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 충돌이 있어 머지할 수 없다
+
+## 머지 성공
+exit 0
+stderr 
+stdout 머지 cccccccccccccccccccccccccccccccccccccccc
+merge_called True
+- 85: 상태 완료, 담당 dev, 막힘 없음, GitHub 닫힘

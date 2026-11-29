@@ -13,3 +13,5 @@
 2026-11-29T14:00:00Z Codex push https://github.com/rimoir/dam/pull/149
 2026-11-29T14:10:00Z Codex 시작 머지 뒤 현황판 갱신 실패와 재실행을 고친다
 2026-11-29T14:20:00Z Codex push https://github.com/rimoir/dam/pull/149
+2026-11-29T14:25:00Z Codex 시작 이슈가 열린 완료와 닫힌 미머지 PR을 고친다
+2026-11-29T14:30:00Z Codex push https://github.com/rimoir/dam/pull/149
