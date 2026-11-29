@@ -299,6 +299,25 @@ def refresh_board(root: Path, tracker=None) -> None:
         handle.truncate()
 
 
+def finish_merged_board(
+    root: Path,
+    tracker,
+    work_id: str | None,
+    sha: str,
+    *,
+    just_merged: bool,
+) -> str:
+    lead = f"머지 {sha}" if just_merged else f"이미 머지됨 {sha}"
+    if work_id and (root / ".team" / "board.md").is_file():
+        mark_board(root, work_id, "없음", status="완료")
+        try:
+            refresh_board(root, tracker)
+        except (IssueTrackerError, SystemExit) as exc:
+            detail = str(exc).strip() or "현황판을 읽지 못했다"
+            raise SystemExit(f"{lead}\n현황판 갱신이 실패했다: {detail}\n다시 실행하라") from None
+    return f"{lead}\n"
+
+
 def run_worker_merge(root: Path, number: int) -> str:
     tracker = load_tracker(root)
     view = tracker.read_pull_request(number)
@@ -311,6 +330,14 @@ def run_worker_merge(root: Path, number: int) -> str:
         raise SystemExit("PR을 읽지 못했다")
     if not isinstance(body, str) or not isinstance(raw_comments, list):
         raise SystemExit("PR을 읽지 못했다")
+    if view.get("state") == "MERGED":
+        return finish_merged_board(
+            root,
+            tracker,
+            work_id_from_pr_body(body),
+            head.strip(),
+            just_merged=False,
+        )
     comments: list[str] = []
     for item in raw_comments:
         if isinstance(item, dict) and isinstance(item.get("body"), str):
@@ -342,13 +369,13 @@ def run_worker_merge(root: Path, number: int) -> str:
             mark_board(root, work_id, reason)
         raise SystemExit(reason)
     tracker.merge_squash(number, head.strip(), commanded=True)
-    if work_id and (root / ".team" / "board.md").is_file():
-        mark_board(root, work_id, "없음", status="완료")
-        try:
-            refresh_board(root, tracker)
-        except IssueTrackerError:
-            pass
-    return f"머지 {head.strip()}\n"
+    return finish_merged_board(
+        root,
+        tracker,
+        work_id,
+        head.strip(),
+        just_merged=True,
+    )
 
 
 def run_worker_push(

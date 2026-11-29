@@ -1,0 +1,46 @@
+## 갱신 실패
+exit 1
+stderr:
+머지 cccccccccccccccccccccccccccccccccccccccc
+현황판 갱신이 실패했다: 이슈를 읽지 못했다: issue view failed
+다시 실행하라
+stdout:
+
+board:
+- 85: 상태 완료, 담당 dev, 막힘 없음
+merge_called True
+## 재실행
+exit 0
+stderr:
+
+stdout:
+이미 머지됨 cccccccccccccccccccccccccccccccccccccccc
+board:
+- 85: 상태 완료, 담당 dev, 막힘 없음, GitHub 닫힘
+merge_called False
+## 다른 거부
+### 검토 기록 없음
+exit 1
+stderr 검증 기록이 없다
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 없음
+### 같은 세션
+exit 1
+stderr 검증 세션이 만든 세션과 같다
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 없음
+### 1분 미만
+exit 1
+stderr PR을 연 지 1분이 지나지 않았다
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 없음
+### 세션 id 없음
+exit 1
+stderr 만든 세션 id가 없다
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 없음
+### 검사 진행 중
+exit 1
+stderr 검사가 진행 중이다: python test
+merge_called False
+- 85: 상태 시작, 담당 dev, 막힘 없음

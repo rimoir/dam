@@ -1008,6 +1008,7 @@ def install_merge_gh(root: Path) -> Path:
     script = bindir / "gh"
     script.write_text(
         """#!/usr/bin/env python3
+import json
 import os
 import sys
 
@@ -1017,7 +1018,11 @@ if log_path:
         handle.write(" ".join(sys.argv[1:]) + "\\n")
 args = sys.argv[1:]
 if "view" in args and "pr" in args:
-    sys.stdout.write(open(os.environ["GH_PR_JSON"], encoding="utf-8").read())
+    data = json.loads(open(os.environ["GH_PR_JSON"], encoding="utf-8").read())
+    if "--json" in args:
+        fields = args[args.index("--json") + 1].split(",")
+        data = {key: data[key] for key in fields if key in data}
+    sys.stdout.write(json.dumps(data))
     sys.exit(0)
 if "checks" in args:
     sys.stdout.write(open(os.environ["GH_CHECKS_JSON"], encoding="utf-8").read())
@@ -1028,6 +1033,9 @@ if "merge" in args:
         sys.exit(1)
     sys.exit(0)
 if len(args) >= 3 and args[0] == "issue" and args[1] == "view":
+    if os.environ.get("GH_ISSUE_FAIL"):
+        sys.stderr.write("issue view failed\\n")
+        sys.exit(1)
     sys.stdout.write(
         '{"state":"CLOSED","closedByPullRequestsReferences":[{"number":99,"state":"MERGED"}]}'
     )
@@ -1197,6 +1205,77 @@ class WorkerMergeTest(unittest.TestCase):
         self.assertIn("GitHub 닫힘", text)
         self.assertNotIn("상태 시작", text)
         self.assertNotIn("GitHub 검토 중", text)
+
+    def test_refresh_failure_then_rerun_aligns_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        os.environ["GH_ISSUE_FAIL"] = "1"
+        try:
+            failed = self._run(comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)])
+        finally:
+            os.environ.pop("GH_ISSUE_FAIL", None)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(MERGE_HEAD, failed.stderr)
+        self.assertIn("현황판 갱신이 실패했다", failed.stderr)
+        self.assertIn("다시 실행하라", failed.stderr)
+        self.assertIn("pr merge", self._gh())
+        midway = self._board_text()
+        self.assertNotIn("GitHub 닫힘", midway)
+        self.assertNotIn("막힘 충돌", midway)
+        payload = json.loads((self.root / "pr.json").read_text(encoding="utf-8"))
+        payload["state"] = "MERGED"
+        payload["mergeable"] = "UNKNOWN"
+        (self.root / "pr.json").write_text(json.dumps(payload), encoding="utf-8")
+        (self.root / "gh.log").write_text("", encoding="utf-8")
+        again = worker_merge(self.root, "99")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("pr merge", self._gh())
+        text = self._board_text()
+        self.assertIn("상태 완료", text)
+        self.assertIn("막힘 없음", text)
+        self.assertIn("GitHub 닫힘", text)
+        self.assertNotIn("막힘 충돌", text)
+
+    def test_already_merged_unknown_does_not_write_conflict(self) -> None:
+        self._board("- 85: 상태 완료, 담당 dev, 막힘 없음\n")
+        merge_fixture(
+            self.root,
+            mergeable="UNKNOWN",
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        payload = json.loads((self.root / "pr.json").read_text(encoding="utf-8"))
+        payload["state"] = "MERGED"
+        (self.root / "pr.json").write_text(json.dumps(payload), encoding="utf-8")
+        result = worker_merge(self.root, "99")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("pr merge", self._gh())
+        text = self._board_text()
+        self.assertIn("상태 완료", text)
+        self.assertIn("막힘 없음", text)
+        self.assertIn("GitHub 닫힘", text)
+        self.assertNotIn("충돌", text)
+
+    def test_other_refusals_leave_board_unchanged(self) -> None:
+        original = "- 85: 상태 시작, 담당 dev, 막힘 없음\n"
+        cases = (
+            {"comments": []},
+            {"comments": [review_comment(AUTHOR_SESSION, MERGE_HEAD)]},
+            {"age_seconds": 10, "comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD)]},
+            {"author": None, "comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD)]},
+            {
+                "checks": check_rows("PENDING"),
+                "comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+            },
+        )
+        for kwargs in cases:
+            with self.subTest(**{key: kwargs[key] for key in kwargs if key != "comments"}):
+                self._board(original)
+                log = self.root / "gh.log"
+                if log.is_file():
+                    log.unlink()
+                result = self._run(**kwargs)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("pr merge", self._gh())
+                self.assertEqual(self._board_text(), original)
 
     def test_missing_author_session_does_not_merge(self) -> None:
         result = self._run(
