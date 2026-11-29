@@ -977,13 +977,17 @@ def merge_fixture(
     author: str | None = AUTHOR_SESSION,
     comments: list[str] | None = None,
     checks: list[dict[str, str]] | None = None,
+    body_text: str | None = None,
 ) -> None:
     created = (datetime.now(timezone.utc) - timedelta(seconds=age_seconds)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
-    body = "https://github.com/rimoir/dam/issues/85\n"
-    if author is not None:
-        body += f"세션 id: {author}\n"
+    if body_text is not None:
+        body = body_text
+    else:
+        body = "https://github.com/rimoir/dam/issues/85\n"
+        if author is not None:
+            body += f"세션 id: {author}\n"
     payload = {
         "headRefOid": head,
         "createdAt": created,
@@ -1117,6 +1121,21 @@ class WorkerMergeTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("만든 세션과 같다", result.stderr)
         self.assertNotIn("pr merge", self._gh())
+
+    def test_malformed_author_session_does_not_merge(self) -> None:
+        issue = "https://github.com/rimoir/dam/issues/85\n"
+        bodies = (
+            issue + "세션 id:\n",
+            issue + "세션 id: bad id!\n",
+            issue + "세션 id: author-session-85\n세션 id: verify-session-85\n",
+        )
+        comment = review_comment(VERIFIER_SESSION, MERGE_HEAD)
+        for body in bodies:
+            with self.subTest(body=body):
+                result = self._run(body_text=body, comments=[comment])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("만든 세션 id가 없다", result.stderr)
+                self.assertNotIn("pr merge", self._gh())
 
     def test_missing_author_session_does_not_merge(self) -> None:
         result = self._run(
