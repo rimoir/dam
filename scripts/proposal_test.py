@@ -81,6 +81,17 @@ class ProposalBundleTest(unittest.TestCase):
         self.assertIn("종류: 버리기", kept)
         self.assertIn("작업 10", kept)
 
+    def test_replan_undo_rewrites_the_recorded_plan(self) -> None:
+        from review_candidates import OpenWork, proposal_text
+
+        text = proposal_text((OpenWork("9", task("a.py"), fail_log()),), NOW)
+        undo = [line for line in text.splitlines() if line.startswith("되돌리는 법:")]
+        self.assertEqual(
+            undo,
+            ["되돌리는 법: 기록에 남은 이전 계획 단위를 task.md 계획 칸에 다시 쓴다. 완료 기준은 그대로다."],
+        )
+        self.assertNotIn("승인이 필요 없고 이유만 기록한다", text)
+
 
 if __name__ == "__main__":
     unittest.main()
