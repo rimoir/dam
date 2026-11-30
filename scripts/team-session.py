@@ -389,7 +389,10 @@ def run_worker_merge(root: Path, number: int) -> str:
         if work_id and (
             reason.startswith("검증한 헤드가")
             or reason.startswith("검사가 실패했다")
+            or reason.startswith("검사가 진행 중이다")
+            or reason.startswith("검사가 하나 빠졌다")
             or reason.startswith("충돌이")
+            or reason.startswith("PR을 연 지 1분이")
         ):
             mark_board(root, work_id, reason)
         raise SystemExit(reason)

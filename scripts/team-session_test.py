@@ -1340,12 +1340,7 @@ class WorkerMergeTest(unittest.TestCase):
         cases = (
             {"comments": []},
             {"comments": [review_comment(AUTHOR_SESSION, MERGE_HEAD)]},
-            {"age_seconds": 10, "comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD)]},
             {"author": None, "comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD)]},
-            {
-                "checks": check_rows("PENDING"),
-                "comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD)],
-            },
         )
         for kwargs in cases:
             with self.subTest(**{key: kwargs[key] for key in kwargs if key != "comments"}):
