@@ -143,9 +143,55 @@ class WorkerEndTest(unittest.TestCase):
             from review_candidates import signals_from_root
 
             signals = signals_from_root(root, datetime.now(timezone.utc))
-        self.assertEqual(signals.failed, ("9",))
+            self.assertEqual(signals.failed, ("9",))
         self.assertEqual(signals.stalled, ())
         self.assertEqual(signals.overlaps, ())
+
+    def test_same_handle_collect_twice_keeps_one_end_line(self) -> None:
+        script = Path(__file__).resolve().parent / "orchestrator.py"
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / ".team" / "sessions" / "9"
+            folder.mkdir(parents=True)
+            (folder / "result.md").write_text(
+                "# 결과\n\n## 결과\n\n(아직 없음)\n",
+                encoding="utf-8",
+            )
+            (folder / "state.md").write_text(
+                "# 상태\n\n## 다음 할 일\n\n남은 일\n",
+                encoding="utf-8",
+            )
+            (folder / "log.md").write_text(
+                "2026-11-30T00:00:00Z Codex 시작 기록\n",
+                encoding="utf-8",
+            )
+            store = root / ".team" / "orchestrator"
+            store.mkdir()
+            (store / "fake-1.json").write_text(
+                json.dumps(
+                    {
+                        "ok": "예",
+                        "handle": "fake-1",
+                        "state": "끝",
+                        "tool": "fake",
+                        "work": "9",
+                        "cwd": str(root),
+                        "exit": "2",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            for _ in range(2):
+                done = subprocess.run(
+                    [sys.executable, str(script), "--root", str(root), "collect", "--handle", "fake-1"],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("state: 실패", done.stdout)
+            log = (folder / "log.md").read_text(encoding="utf-8")
+        self.assertEqual(log.count("종료 판정 실패"), 1)
 
 
 if __name__ == "__main__":
