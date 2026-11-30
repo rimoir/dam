@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""제안 한 줄 외에는 노트가 그대로이고 시작 출력이 상한 안이다."""
+
+import hashlib
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "team-session.py"
+REQUEST = "https://github.com/rimoir/dam/issues/3"
+SHORTEN = "상한을 넘었다. 상태 파일 또는 시작 주입을 줄여라.\n"
+
+
+def stall_log() -> str:
+    stamp = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return f"{stamp} Codex 시작 그대로\n"
+
+
+def digest(path: Path) -> str:
+    if not path.is_file():
+        return "없음"
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run(root: Path, *args: str, branch: str = "") -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env["TEAM_ROOT"] = str(root)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if branch:
+        env["GITHUB_HEAD_REF"] = branch
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        cwd=root,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+class ReviewGuardTest(unittest.TestCase):
+    def _repo(self) -> tuple[Path, tempfile.TemporaryDirectory[str]]:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        team = root / ".team"
+        lines = ["# 작업 현황"]
+        # 현황판이 길어도 제안 전 시작 출력은 4,000자 안이다.
+        for index in range(1, 41):
+            lines.append(f"- {index}: 상태 시작, 담당 dev, 막힘 없음, 여분 {'가' * 40}")
+        lines.append("- 121: 상태 시작, 담당 dev, 막힘 없음, 여분 " + ("가" * 40))
+        (team).mkdir()
+        (team / "board.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        folder = team / "sessions" / "121"
+        folder.mkdir(parents=True)
+        (folder / "task.md").write_text("## 계획\n단위 | 없음 | a.py | 시험\n", encoding="utf-8")
+        (folder / "log.md").write_text(stall_log(), encoding="utf-8")
+        (folder / "result.md").write_text("# 결과\n\n## 결과\n\n(아직 없음)\n", encoding="utf-8")
+        pad = "가" * 1500
+        (folder / "state.md").write_text(
+            f"# 상태 121\n\n## 지금 상태\n\n{pad}\n\n## 결정\n\n- (아직 없음)\n\n## 다음 할 일\n\n남음\n",
+            encoding="utf-8",
+        )
+        return root, tmp
+
+    def test_review_changes_only_the_proposal_line_and_not_github(self) -> None:
+        root, tmp = self._repo()
+        try:
+            watched = {
+                "board": root / ".team" / "board.md",
+                "task": root / ".team" / "sessions" / "121" / "task.md",
+                "result": root / ".team" / "sessions" / "121" / "result.md",
+                "log": root / ".team" / "sessions" / "121" / "log.md",
+            }
+            before = {name: digest(path) for name, path in watched.items()}
+            state_before = (root / ".team" / "sessions" / "121" / "state.md").read_text(encoding="utf-8")
+            spec = importlib.util.spec_from_file_location("team_session_guard", SCRIPT)
+            assert spec is not None and spec.loader is not None
+            team_session = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(team_session)
+            calls: list[str] = []
+
+            class Fake:
+                def comment(self, *args, **kwargs) -> None:
+                    calls.append("comment")
+
+                def close_issue(self, *args, **kwargs) -> None:
+                    calls.append("close")
+
+                def comment_on_pull(self, *args, **kwargs) -> None:
+                    calls.append("pull")
+
+                def merge_squash(self, *args, **kwargs) -> None:
+                    calls.append("merge")
+
+            original = team_session.load_tracker
+            team_session.load_tracker = lambda *args, **kwargs: Fake()
+            try:
+                os.environ["TEAM_ROOT"] = str(root)
+                text = team_session.run_review(root, "121", REQUEST)
+            finally:
+                team_session.load_tracker = original
+                os.environ.pop("TEAM_ROOT", None)
+            self.assertEqual(calls, [])
+            self.assertIn("재검토 제안", text)
+            after = {name: digest(path) for name, path in watched.items()}
+            self.assertEqual(after, before)
+            state_after = (root / ".team" / "sessions" / "121" / "state.md").read_text(encoding="utf-8")
+            self.assertNotEqual(state_after, state_before)
+            self.assertIn("- 재검토 제안:", state_after)
+            self.assertNotIn("- (아직 없음)", state_after)
+        finally:
+            tmp.cleanup()
+
+    def test_start_output_stays_inside_the_limit_after_the_proposal(self) -> None:
+        root, tmp = self._repo()
+        try:
+            done = run(root, "review", "121", "--request", REQUEST)
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            started = run(root, "start-context", branch="cursor/121")
+            self.assertEqual(started.returncode, 0, started.stderr)
+            self.assertNotEqual(started.stdout, SHORTEN)
+            self.assertLessEqual(len(started.stdout), 4000)
+            self.assertIn("재검토 제안", started.stdout)
+        finally:
+            tmp.cleanup()
+
+
+if __name__ == "__main__":
+    unittest.main()
