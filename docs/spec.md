@@ -51,3 +51,5 @@
 출처: https://code.claude.com/docs/en/hooks , https://developers.openai.com/codex/hooks . 이 환경에는 Codex CLI가 없어 사용자 PC의 0.172.0 여부는 확인하지 못했다.
 
 합치기 승인, 이슈를 닫는 주체, 완료 기준이 그대로인 재계획의 결정은 `docs/adr/0015-merge-approve-scope.md`다. 상태는 제안이다. 규칙 원본과 ADR 0002, ADR 0007 본문은 이 문장이 고치지 않는다.
+
+후보 찾기는 `scripts/review_candidates.py`의 `find_signals`다. 입력은 열린 작업의 task.md 계획, log.md 텍스트, `now`뿐이고 시계와 모델과 네트워크를 읽지 않는다. log.md 마지막 시각이 24시간을 넘긴 작업과, task.md 파일 목록이 1곳 이상 같은 작업 쌍만 낸다. 디렉터리 포함도 겹침이다. 시각 줄이 없거나 신호가 없으면 그 항목은 내지 않는다. 같은 입력이면 같은 순서다. 숫자는 임시값이다.
