@@ -164,6 +164,24 @@ def proposal_text(works: tuple[OpenWork, ...] | list[OpenWork], now: datetime) -
     return "\n\n".join(block for _key, block in items)
 
 
+def proposal_segments(
+    works: tuple[OpenWork, ...] | list[OpenWork],
+    now: datetime,
+    request: str = "",
+) -> tuple[str, ...]:
+    segments: list[str] = []
+    if request:
+        segments.append(
+            f"신호 근거 새 요청 {request}. 되돌리는 법 이 결정 줄을 지우면 알림이 사라진다"
+        )
+    text = proposal_text(works, now)
+    for block in text.split("\n\n"):
+        flat = " ".join(part.strip() for part in block.splitlines() if part.strip())
+        if flat:
+            segments.append(flat)
+    return tuple(segments)
+
+
 def proposal_from_root(root: Path, now: datetime) -> str:
     works: list[OpenWork] = []
     for work_id, _line in open_board_lines(root):
