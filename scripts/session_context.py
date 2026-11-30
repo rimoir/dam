@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -379,6 +380,50 @@ def read_plan_units(text: str) -> tuple[tuple[str, str, str, str], ...]:
 
 def log_has_go(text: str) -> bool:
     return _has_go(text)
+
+
+_BASELINE = re.compile(r"기준선 ([0-9a-f]{12})\b")
+
+
+def criteria_section(task: str) -> str:
+    return _named_section(task, "## 완료 기준")
+
+
+def criteria_baseline(section: str) -> str:
+    return hashlib.sha256(section.encode("utf-8")).hexdigest()[:12]
+
+
+def _go_rest(line: str) -> str | None:
+    parts = line.split()
+    if len(parts) >= 4 and parts[1] == "Claude" and parts[2] == "Code" and parts[3] == "go":
+        return " ".join(parts[4:])
+    if len(parts) >= 3 and parts[1] == "Codex" and parts[2] == "go":
+        return " ".join(parts[3:])
+    return None
+
+
+def _latest_baseline(log_text: str) -> str | None:
+    baseline = None
+    seen = False
+    for line in log_text.splitlines():
+        rest = _go_rest(line)
+        if rest is None:
+            continue
+        seen = True
+        match = _BASELINE.search(rest)
+        baseline = match.group(1) if match else None
+    if not seen:
+        return None
+    return baseline
+
+
+def criteria_scope(task: str, log_text: str) -> str:
+    baseline = _latest_baseline(log_text)
+    if baseline is None:
+        return "바뀜"
+    if criteria_baseline(criteria_section(task)) == baseline:
+        return "그대로"
+    return "바뀜"
 
 
 _PLAIN_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
