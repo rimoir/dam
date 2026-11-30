@@ -88,9 +88,11 @@ class ProposalBundleTest(unittest.TestCase):
         undo = [line for line in text.splitlines() if line.startswith("되돌리는 법:")]
         self.assertEqual(
             undo,
-            ["되돌리는 법: 기록에 남은 이전 계획 단위를 task.md 계획 칸에 다시 쓴다. 완료 기준은 그대로다."],
+            [
+                "되돌리는 법: 재계획 전 커밋의 `.team/sessions/<작업>/task.md`에서 `## 계획` 칸을 다시 쓴다. 완료 기준은 그대로다."
+            ],
         )
-        self.assertNotIn("승인이 필요 없고 이유만 기록한다", text)
+        self.assertNotIn("기록에 남은 이전 계획 단위", text)
 
 
 if __name__ == "__main__":
