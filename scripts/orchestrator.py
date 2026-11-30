@@ -1279,6 +1279,7 @@ def collect(root: Path, handle: str) -> dict[str, str]:
         loaded["first_event"] = stamp.strip()
     record = blank(ok="예", handle=handle, state=kind, line=line, reason=reason)
     loaded.update(record)
+    record_end_line(root, loaded, kind)
     _write(root, loaded)
     return record
 
@@ -1505,16 +1506,52 @@ def is_failure_end(line: str) -> bool:
     return False
 
 
-def _append_end_line(folder: Path, judgment: str, unit: str, now: datetime) -> None:
+def _append_end_line(
+    folder: Path,
+    judgment: str,
+    unit: str,
+    now: datetime,
+    *,
+    allow_same: bool = False,
+) -> None:
     log_path = folder / "log.md"
     existing = _read_regular(log_path) or ""
     stamp = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = redact_secret(end_judgment_line(stamp, _log_tool(existing), judgment, unit))
-    if line in existing.splitlines():
+    if not allow_same and line in existing.splitlines():
         return
     if existing and not existing.endswith("\n"):
         existing += "\n"
     _write_regular(log_path, existing + line + "\n")
+
+
+def _session_folder(root: Path, loaded: dict[str, str]) -> Path | None:
+    owner = loaded.get("work", "")
+    if not owner:
+        return None
+    cwd = Path(loaded.get("cwd") or root)
+    for folder in (
+        cwd / ".team" / "sessions" / owner,
+        root / ".team" / "sessions" / owner,
+    ):
+        try:
+            info = folder.lstat()
+        except OSError:
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            return folder
+    return None
+
+
+def record_end_line(root: Path, loaded: dict[str, str], judgment: str, now: datetime | None = None) -> None:
+    if loaded.get("end_logged") == "예":
+        return
+    folder = _session_folder(root, loaded)
+    if folder is None:
+        return
+    moment = now if now is not None else datetime.now(timezone.utc)
+    _append_end_line(folder, judgment, loaded.get("unit", ""), moment, allow_same=True)
+    loaded["end_logged"] = "예"
 
 
 def collect_work(
