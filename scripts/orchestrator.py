@@ -1475,7 +1475,56 @@ def next_action_updated(state_text: str) -> bool:
     return True
 
 
-def collect_work(root: Path, work_id: str, exit_code: int = 0) -> dict[str, str]:
+END_MARK = "판정"
+
+
+def _log_tool(text: str) -> str:
+    tool = "Codex"
+    for raw in text.splitlines():
+        parts = raw.split()
+        if len(parts) >= 3 and parts[1] == "Claude" and parts[2] == "Code":
+            tool = "Claude Code"
+        elif len(parts) >= 2 and parts[1] == "Codex":
+            tool = "Codex"
+    return tool
+
+
+def end_judgment_line(stamp: str, tool: str, judgment: str, unit: str = "") -> str:
+    content = f"{END_MARK} {judgment}"
+    if unit:
+        content += f" 단위 {unit}"
+    return f"{stamp} {tool} 종료 {content}"
+
+
+def is_failure_end(line: str) -> bool:
+    parts = line.split()
+    if len(parts) >= 6 and parts[1] == "Claude" and parts[2] == "Code":
+        return parts[3] == "종료" and parts[4] == END_MARK and parts[5] == "실패"
+    if len(parts) >= 5 and parts[1] == "Codex":
+        return parts[2] == "종료" and parts[3] == END_MARK and parts[4] == "실패"
+    return False
+
+
+def _append_end_line(folder: Path, judgment: str, unit: str, now: datetime) -> None:
+    log_path = folder / "log.md"
+    existing = _read_regular(log_path) or ""
+    stamp = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    line = redact_secret(end_judgment_line(stamp, _log_tool(existing), judgment, unit))
+    if line in existing.splitlines():
+        return
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    _write_regular(log_path, existing + line + "\n")
+
+
+def collect_work(
+    root: Path,
+    work_id: str,
+    exit_code: int = 0,
+    *,
+    unit: str = "",
+    now: datetime | None = None,
+) -> dict[str, str]:
     folder = root / ".team" / "sessions" / work_id
     result_path = folder / "result.md"
     state_path = folder / "state.md"
@@ -1492,6 +1541,9 @@ def collect_work(root: Path, work_id: str, exit_code: int = 0) -> dict[str, str]
         _write_regular(folder / "worker-out.txt", line + "\n")
     state = _read_regular(state_path) or ""
     kind = judge(exit_code, line, next_action_updated(state))
+    if folder_info is not None and stat.S_ISDIR(folder_info.st_mode):
+        moment = now if now is not None else datetime.now(timezone.utc)
+        _append_end_line(folder, kind, unit, moment)
     scrub_notes(folder)
     return blank(ok="예", state=kind, line=line)
 
@@ -1534,8 +1586,10 @@ def main(argv: list[str] | None = None) -> int:
     judge_cmd.add_argument("--line", default="")
     judge_cmd.add_argument("--next-updated", action="store_true")
     judge_cmd.add_argument("--turn-failed", action="store_true")
-    collect_cmd = sub.add_parser("collect-work", help="결과 칸 한 줄만 거둔다.")
-    collect_cmd.add_argument("--work", required=True)
+    collect_work_cmd = sub.add_parser("collect-work", help="결과 칸 한 줄만 거둔다.")
+    collect_work_cmd.add_argument("--work", required=True)
+    collect_work_cmd.add_argument("--exit", type=int, default=0)
+    collect_work_cmd.add_argument("--unit", default="")
     stall_cmd = sub.add_parser("stall", help="살아 있는데 로그가 오래되면 알린다.")
     stall_cmd.add_argument("--last", required=True)
     stall_cmd.add_argument("--now", required=True)
@@ -1607,7 +1661,9 @@ def main(argv: list[str] | None = None) -> int:
             now = datetime.fromisoformat(args.now.replace("Z", "+00:00"))
             notice = stall_notice(args.alive, last, now)
             record = blank(ok="예", state=notice or "괜찮음", line=notice)
-        elif args.command == "collect-work" or (args.command == "collect" and args.work):
+        elif args.command == "collect-work":
+            record = collect_work(root, args.work, args.exit, unit=args.unit)
+        elif args.command == "collect" and args.work:
             record = collect_work(root, args.work)
         elif args.command == "poll":
             record = poll(root, args.handle)
