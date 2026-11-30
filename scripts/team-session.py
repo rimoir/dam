@@ -47,9 +47,12 @@ from worker_merge import (  # noqa: E402
     parse_created,
 )
 from verify_session import open_verify_session  # noqa: E402
+from review_candidates import OpenWork, proposal_segments  # noqa: E402
 from session_context import (  # noqa: E402
+    STATE_LIMIT,
     current_branch,
     limit_errors,
+    open_board_lines,
     render_start_context,
     render_verify_start,
     render_recorded_result,
@@ -67,6 +70,8 @@ from session_context import (  # noqa: E402
 )
 
 ISSUE_ID = re.compile(r"^[0-9]+$")
+ISSUE_LINK = re.compile(r"^https://github.com/rimoir/dam/issues/[0-9]+$")
+PROPOSAL_MARK = "- 재검토 제안:"
 DATE_ID = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$")
 SESSION_NAME = re.compile(r"^[A-Za-z0-9._\-\uac00-\ud7a3]{1,40}$")
 
@@ -537,6 +542,96 @@ def record_verification(
     return 0, "남김\n"
 
 
+def _open_works(root: Path) -> list[OpenWork]:
+    works: list[OpenWork] = []
+    for work_id, _line in open_board_lines(root):
+        folder = root / ".team" / "sessions" / work_id
+        task_path = folder / "task.md"
+        log_path = folder / "log.md"
+        task = task_path.read_text(encoding="utf-8") if task_path.is_file() else ""
+        log = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
+        works.append(OpenWork(work_id, task, log))
+    return works
+
+
+def _without_proposal(state: str) -> str:
+    kept = [line for line in state.splitlines() if not line.startswith(PROPOSAL_MARK)]
+    text = "\n".join(kept)
+    if state.endswith("\n"):
+        text += "\n"
+    return text
+
+
+def _place_proposal(state: str, line: str) -> str:
+    lines = state.splitlines()
+    start = None
+    for index, raw in enumerate(lines):
+        if raw.strip() == "## 결정":
+            start = index
+            break
+    if start is None:
+        raise SystemExit("결정 칸이 없다")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if lines[index].startswith("## "):
+            end = index
+            break
+    replaced = False
+    out: list[str] = []
+    for index, raw in enumerate(lines):
+        if start < index < end and raw.startswith(PROPOSAL_MARK):
+            if not replaced:
+                out.append(line)
+                replaced = True
+            continue
+        if start < index < end and raw.strip() == "- (아직 없음)" and not replaced:
+            out.append(line)
+            replaced = True
+            continue
+        out.append(raw)
+    if not replaced:
+        insert_at = start + 1
+        if insert_at < len(out) and out[insert_at] == "":
+            insert_at += 1
+        out.insert(insert_at, line)
+    text = "\n".join(out)
+    if state.endswith("\n") or not text.endswith("\n"):
+        if not text.endswith("\n"):
+            text += "\n"
+    return text
+
+
+def _fit_proposal(state: str, segments: tuple[str, ...]) -> str | None:
+    base = _without_proposal(state)
+    for count in range(len(segments), 0, -1):
+        body = "; ".join(segments[:count])
+        dropped = len(segments) - count
+        extra = f" 외 {dropped}건" if dropped else ""
+        line = f"{PROPOSAL_MARK} {body}{extra}"
+        if len(_place_proposal(base, line)) <= STATE_LIMIT:
+            return line
+    return None
+
+
+def run_review(root: Path, work_id: str, request: str) -> str:
+    if request and ISSUE_LINK.fullmatch(request) is None:
+        raise SystemExit("이슈 링크 형식이 아니다")
+    if not valid_work_id(work_id):
+        raise SystemExit("작업ID가 아니다")
+    state_path = root / ".team" / "sessions" / work_id / "state.md"
+    if not state_path.is_file():
+        raise SystemExit("state.md가 없다")
+    segments = proposal_segments(_open_works(root), datetime.now(timezone.utc), request)
+    if not segments:
+        return "신호 없음\n"
+    state = state_path.read_text(encoding="utf-8")
+    line = _fit_proposal(state, segments)
+    if line is None:
+        raise SystemExit("상태 파일이 상한을 넘겨 제안을 쓰지 않았다")
+    state_path.write_text(_place_proposal(_without_proposal(state), line), encoding="utf-8")
+    return line + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="작업 노트 폴더를 만든다.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -604,6 +699,9 @@ def main(argv: list[str] | None = None) -> int:
     readonly.add_argument("--command", dest="verify_command", default="")
     plan = sub.add_parser("plan-check", help="기능 계획의 네 칸을 읽기만 한다.")
     plan.add_argument("work_id")
+    review = sub.add_parser("review", help="새 요청을 알리고 제안 한 줄을 결정 칸에 올린다.")
+    review.add_argument("work_id")
+    review.add_argument("--request", default="")
     resume = sub.add_parser("resume", help="이어받기 모드로 바꾸거나 이전 모드로 돌린다.")
     resume.add_argument("step", choices=("begin", "end"))
     args = parser.parse_args(argv)
@@ -760,6 +858,8 @@ def main(argv: list[str] | None = None) -> int:
             if errors:
                 print("\n".join(errors), file=sys.stderr)
                 return 1
+        elif args.command == "review":
+            sys.stdout.write(run_review(root, args.work_id, args.request))
         elif args.command == "resume":
             if args.step == "begin":
                 sys.stdout.write(begin_resume(root, current_branch(root)))

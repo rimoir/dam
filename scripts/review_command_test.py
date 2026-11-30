@@ -125,7 +125,7 @@ class ReviewCommandTest(unittest.TestCase):
     def test_over_limit_trims_without_passing_the_cap(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
-            body = "가" * 1600
+            body = "가" * 1670
             state = f"# 상태 1\n\n## 지금 상태\n\n{body}\n\n## 결정\n\n- 기존\n\n## 다음 할 일\n\n남음\n"
             works = {str(index): (task(f"f{index}.py"), stall_log()) for index in (1, 2, 3)}
             layout(root, works, state=state)
