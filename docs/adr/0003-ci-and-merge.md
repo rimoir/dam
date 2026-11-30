@@ -8,7 +8,7 @@
 
 main으로 가는 pull request와 main push에서 검사 세 개를 돌린다.
 
-- python test: `python3 scripts/team-session_test.py`
+- python test: `python3 scripts/run_tests.py`
 - rulesync regen: rulesync `43.14.0`으로 다시 만든 뒤 `CLAUDE.md`와 `AGENTS.md`가 커밋과 같은지 본다
 - gitleaks: `8.30.1`로 작업 트리(`--no-git`)와 그 PR이 더한 커밋을 본다
 

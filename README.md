@@ -102,7 +102,7 @@ main으로 가는 pull request와 main push에서 같은 검사 세 개가 돈�
 테스트:
 
 ```bash
-python3 scripts/team-session_test.py
+python3 scripts/run_tests.py
 ```
 
 rulesync `43.14.0` 재생성. 출력이 없으면 커밋된 `CLAUDE.md`, `AGENTS.md`와 같다.
