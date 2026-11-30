@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from orchestrator import last_log_stamp, paths_overlap
+from orchestrator import is_failure_end, last_log_stamp, paths_overlap
 from session_context import open_board_lines, read_plan_units
 
 STALL_HOURS = 24
+FAIL_COUNT = 2
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class OpenWork:
 class Signals:
     stalled: tuple[str, ...]
     overlaps: tuple[tuple[str, str], ...]
+    failed: tuple[str, ...] = ()
 
 
 def _files(task: str) -> tuple[str, ...]:
@@ -53,6 +55,11 @@ def find_signals(works: tuple[OpenWork, ...] | list[OpenWork], now: datetime) ->
             continue
         if now - seen > limit:
             stalled.append(work.work_id)
+    failed = [
+        work.work_id
+        for work in ordered
+        if sum(1 for line in work.log.splitlines() if is_failure_end(line)) >= FAIL_COUNT
+    ]
     overlaps: list[tuple[str, str]] = []
     for index, left in enumerate(ordered):
         left_files = _files(left.task)
@@ -61,7 +68,7 @@ def find_signals(works: tuple[OpenWork, ...] | list[OpenWork], now: datetime) ->
             if any(paths_overlap(one, other) for one in left_files for other in right_files):
                 overlaps.append(tuple(sorted((left.work_id, right.work_id))))
     overlaps.sort()
-    return Signals(tuple(stalled), tuple(overlaps))
+    return Signals(tuple(stalled), tuple(overlaps), tuple(failed))
 
 
 def signals_from_root(root: Path, now: datetime) -> Signals:
