@@ -388,6 +388,9 @@ def run_worker_merge(root: Path, number: int) -> str:
     if reason:
         if work_id and (
             reason.startswith("검증한 헤드가")
+            or reason.startswith("검증 기록이 없다")
+            or reason.startswith("검증 세션이 만든 세션과 같다")
+            or reason.startswith("만든 세션 id가 없다")
             or reason.startswith("검사가 실패했다")
             or reason.startswith("검사가 진행 중이다")
             or reason.startswith("검사가 하나 빠졌다")

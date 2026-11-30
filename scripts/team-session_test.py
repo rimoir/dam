@@ -1362,9 +1362,8 @@ class WorkerMergeTest(unittest.TestCase):
     def test_other_refusals_leave_board_unchanged(self) -> None:
         original = "- 85: 상태 시작, 담당 dev, 막힘 없음\n"
         cases = (
-            {"comments": []},
-            {"comments": [review_comment(AUTHOR_SESSION, MERGE_HEAD)]},
-            {"author": None, "comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD)]},
+            {"comments": [review_comment(None, MERGE_HEAD)]},
+            {"comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD, evidence=None)]},
         )
         for kwargs in cases:
             with self.subTest(**{key: kwargs[key] for key in kwargs if key != "comments"}):
