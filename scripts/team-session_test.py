@@ -1199,6 +1199,42 @@ class WorkerMergeTest(unittest.TestCase):
         self.assertNotIn("pr merge", self._gh())
         self.assertIn("막힘 충돌이 있어 머지할 수 없다", self._board_text())
 
+    def _assert_refusal_is_the_block(self, result: subprocess.CompletedProcess[str]) -> None:
+        reason = result.stderr.strip()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(",", reason)
+        self.assertNotIn("pr merge", self._gh())
+        text = self._board_text()
+        self.assertIn(f"막힘 {reason}", text)
+        self.assertNotIn("막힘 없음", text)
+
+    def test_pending_check_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(
+            checks=check_rows("PENDING"),
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        self.assertIn("검사가 진행 중이다: python test", result.stderr)
+        self._assert_refusal_is_the_block(result)
+
+    def test_missing_check_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(
+            checks=check_rows(omit="gitleaks"),
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        self.assertIn("검사가 하나 빠졌다: gitleaks", result.stderr)
+        self._assert_refusal_is_the_block(result)
+
+    def test_young_pr_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(
+            age_seconds=10,
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        self.assertIn("PR을 연 지 1분이 지나지 않았다", result.stderr)
+        self._assert_refusal_is_the_block(result)
+
     def test_merged_board_matches_closed_issue(self) -> None:
         self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
         result = self._run(comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)])
