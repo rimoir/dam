@@ -59,7 +59,15 @@ def covered_by(script: str, root: Path) -> set[Path]:
             pattern = _flag(line, "-p") or "test*.py"
             base = (root / start).resolve()
             if base.is_dir():
-                covered.update(path.resolve() for path in base.rglob(pattern))
+                covered.update(
+                    path.resolve()
+                    for path in base.rglob(pattern)
+                    if path.stem.isidentifier()
+                )
+        if re.search(r"(?:^|\s)scripts/run_tests\.py(?:\s|$)", line):
+            from run_tests import test_files as listed
+
+            covered.update(path.resolve() for path in listed(root))
     return covered
 
 
