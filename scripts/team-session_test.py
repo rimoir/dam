@@ -1235,6 +1235,30 @@ class WorkerMergeTest(unittest.TestCase):
         self.assertIn("PR을 연 지 1분이 지나지 않았다", result.stderr)
         self._assert_refusal_is_the_block(result)
 
+    def test_missing_review_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(comments=[])
+        self.assertIn("검증 기록이 없다", result.stderr)
+        self.assertNotIn(AUTHOR_SESSION, result.stderr)
+        self._assert_refusal_is_the_block(result)
+
+    def test_same_session_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(comments=[review_comment(AUTHOR_SESSION, MERGE_HEAD)])
+        self.assertIn("검증 세션이 만든 세션과 같다", result.stderr)
+        self.assertNotIn(AUTHOR_SESSION, result.stderr)
+        self._assert_refusal_is_the_block(result)
+
+    def test_missing_author_blocks_without_merge(self) -> None:
+        self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
+        result = self._run(
+            author=None,
+            comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)],
+        )
+        self.assertIn("만든 세션 id가 없다", result.stderr)
+        self.assertNotIn(VERIFIER_SESSION, result.stderr)
+        self._assert_refusal_is_the_block(result)
+
     def test_merged_board_matches_closed_issue(self) -> None:
         self._board("- 85: 상태 시작, 담당 dev, 막힘 없음\n")
         result = self._run(comments=[review_comment(VERIFIER_SESSION, MERGE_HEAD)])
