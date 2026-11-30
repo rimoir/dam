@@ -11,6 +11,7 @@ find_signals가 24시간을 넘긴 작업과 파일이 겹치는 쌍만 낸다. 
 - 시계는 인자 now만 본다.
 - 겹침은 기존 paths_overlap을 다시 쓴다. 디렉터리 포함도 겹친다.
 - 모델과 네트워크는 쓰지 않는다.
+- python test는 `python3 scripts/run_tests.py`다. `*_test.py`를 파일로 실행해서 하이픈이 있는 검사도 빠지지 않는다.
 
 ## 다음 할 일
 
