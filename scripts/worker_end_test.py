@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """워커 종료 줄과 실패 2회 신호를 본다."""
 
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -85,6 +88,64 @@ class WorkerEndTest(unittest.TestCase):
             log = (folder / "log.md").read_text(encoding="utf-8")
         self.assertNotIn(token, log)
         self.assertIn("판정 실패", log)
+
+    def test_collect_handle_two_failures_signal(self) -> None:
+        script = Path(__file__).resolve().parent / "orchestrator.py"
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / ".team" / "sessions" / "9"
+            folder.mkdir(parents=True)
+            (root / ".team" / "board.md").write_text(
+                "- 9: 상태 시작, 담당 dev, 막힘 없음\n",
+                encoding="utf-8",
+            )
+            (folder / "task.md").write_text(plan("a.py"), encoding="utf-8")
+            (folder / "result.md").write_text(
+                "# 결과\n\n## 결과\n\n(아직 없음)\n",
+                encoding="utf-8",
+            )
+            (folder / "state.md").write_text(
+                "# 상태\n\n## 다음 할 일\n\n남은 일\n",
+                encoding="utf-8",
+            )
+            (folder / "log.md").write_text(
+                "2026-11-30T00:00:00Z Codex 시작 기록\n",
+                encoding="utf-8",
+            )
+            store = root / ".team" / "orchestrator"
+            store.mkdir()
+            for handle in ("fake-1", "fake-2"):
+                (store / f"{handle}.json").write_text(
+                    json.dumps(
+                        {
+                            "ok": "예",
+                            "handle": handle,
+                            "state": "끝",
+                            "tool": "fake",
+                            "work": "9",
+                            "cwd": str(root),
+                            "exit": "2",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            for handle in ("fake-1", "fake-2"):
+                done = subprocess.run(
+                    [sys.executable, str(script), "--root", str(root), "collect", "--handle", handle],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("state: 실패", done.stdout)
+            log = (folder / "log.md").read_text(encoding="utf-8")
+            self.assertEqual(log.count("종료 판정 실패"), 2)
+            from review_candidates import signals_from_root
+
+            signals = signals_from_root(root, datetime.now(timezone.utc))
+        self.assertEqual(signals.failed, ("9",))
+        self.assertEqual(signals.stalled, ())
+        self.assertEqual(signals.overlaps, ())
 
 
 if __name__ == "__main__":
