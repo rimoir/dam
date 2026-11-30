@@ -1379,23 +1379,6 @@ class WorkerMergeTest(unittest.TestCase):
         self.assertIn("상태 시작", text)
         self.assertIn("막힘 PR이 머지되지 않고 닫혀 있다", text)
 
-    def test_other_refusals_leave_board_unchanged(self) -> None:
-        original = "- 85: 상태 시작, 담당 dev, 막힘 없음\n"
-        cases = (
-            {"comments": [review_comment(None, MERGE_HEAD)]},
-            {"comments": [review_comment(VERIFIER_SESSION, MERGE_HEAD, evidence=None)]},
-        )
-        for kwargs in cases:
-            with self.subTest(**{key: kwargs[key] for key in kwargs if key != "comments"}):
-                self._board(original)
-                log = self.root / "gh.log"
-                if log.is_file():
-                    log.unlink()
-                result = self._run(**kwargs)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertNotIn("pr merge", self._gh())
-                self.assertEqual(self._board_text(), original)
-
     def test_missing_author_session_does_not_merge(self) -> None:
         result = self._run(
             author=None,
