@@ -49,6 +49,7 @@ from worker_merge import (  # noqa: E402
 from verify_session import open_verify_session  # noqa: E402
 from review_candidates import OpenWork, proposal_segments  # noqa: E402
 from session_context import (  # noqa: E402
+    INJECT_LIMIT,
     STATE_LIMIT,
     current_branch,
     limit_errors,
@@ -601,14 +602,22 @@ def _place_proposal(state: str, line: str) -> str:
     return text
 
 
-def _fit_proposal(state: str, segments: tuple[str, ...]) -> str | None:
+def _board_text(root: Path) -> str:
+    lines = open_board_lines(root)
+    if not lines:
+        return ""
+    return "\n".join(line for _work_id, line in lines) + "\n"
+
+
+def _fit_proposal(state: str, segments: tuple[str, ...], board_len: int) -> str | None:
     base = _without_proposal(state)
     for count in range(len(segments), 0, -1):
         body = "; ".join(segments[:count])
         dropped = len(segments) - count
         extra = f" 외 {dropped}건" if dropped else ""
         line = f"{PROPOSAL_MARK} {body}{extra}"
-        if len(_place_proposal(base, line)) <= STATE_LIMIT:
+        placed = _place_proposal(base, line)
+        if len(placed) <= STATE_LIMIT and board_len + len(placed) <= INJECT_LIMIT:
             return line
     return None
 
@@ -625,7 +634,7 @@ def run_review(root: Path, work_id: str, request: str) -> str:
     if not segments:
         return "신호 없음\n"
     state = state_path.read_text(encoding="utf-8")
-    line = _fit_proposal(state, segments)
+    line = _fit_proposal(state, segments, len(_board_text(root)))
     if line is None:
         raise SystemExit("상태 파일이 상한을 넘겨 제안을 쓰지 않았다")
     state_path.write_text(_place_proposal(_without_proposal(state), line), encoding="utf-8")

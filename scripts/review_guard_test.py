@@ -51,9 +51,9 @@ class ReviewGuardTest(unittest.TestCase):
         team = root / ".team"
         lines = ["# 작업 현황"]
         # 현황판이 길어도 제안 전 시작 출력은 4,000자 안이다.
-        for index in range(1, 41):
-            lines.append(f"- {index}: 상태 시작, 담당 dev, 막힘 없음, 여분 {'가' * 40}")
-        lines.append("- 121: 상태 시작, 담당 dev, 막힘 없음, 여분 " + ("가" * 40))
+        for index in range(1, 31):
+            lines.append(f"- {index}: 상태 시작, 담당 dev, 막힘 없음, 여분 {'가' * 20}")
+        lines.append("- 121: 상태 시작, 담당 dev, 막힘 없음, 여분 " + ("가" * 20))
         (team).mkdir()
         (team / "board.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         folder = team / "sessions" / "121"
@@ -61,7 +61,7 @@ class ReviewGuardTest(unittest.TestCase):
         (folder / "task.md").write_text("## 계획\n단위 | 없음 | a.py | 시험\n", encoding="utf-8")
         (folder / "log.md").write_text(stall_log(), encoding="utf-8")
         (folder / "result.md").write_text("# 결과\n\n## 결과\n\n(아직 없음)\n", encoding="utf-8")
-        pad = "가" * 1500
+        pad = "가" * 1200
         (folder / "state.md").write_text(
             f"# 상태 121\n\n## 지금 상태\n\n{pad}\n\n## 결정\n\n- (아직 없음)\n\n## 다음 할 일\n\n남음\n",
             encoding="utf-8",
