@@ -618,10 +618,14 @@ def _fit_proposal(state: str, segments: tuple[str, ...], board_len: int) -> tupl
         extra = f" 외 {dropped}건" if dropped else ""
         line = f"{PROPOSAL_MARK} {body}{extra}"
         placed = _place_proposal(base, line)
-        if len(placed) > STATE_LIMIT:
-            reason = "상태 파일이 상한을 넘겨 제안을 쓰지 않았다"
-            continue
-        if board_len + len(placed) > INJECT_LIMIT:
+        state_over = len(placed) > STATE_LIMIT
+        inject_over = board_len + len(placed) > INJECT_LIMIT
+        if count == 1:
+            if state_over:
+                reason = "상태 파일이 상한을 넘겨 제안을 쓰지 않았다"
+            elif inject_over:
+                reason = "시작 주입이 상한을 넘겨 제안을 쓰지 않았다"
+        if state_over or inject_over:
             continue
         return line, ""
     return None, reason
