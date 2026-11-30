@@ -1947,5 +1947,29 @@ class SmallFixRuleTest(unittest.TestCase):
         self.assertIn("모드: 작은 수정 (이유: 파일 1곳)", adr)
 
 
+class MergeScopeDecisionTest(unittest.TestCase):
+    def test_adr_records_three_decisions_without_touching_rules(self) -> None:
+        path = ROOT / "docs" / "adr" / "0015-merge-approve-scope.md"
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("## 상태", text)
+        self.assertIn("제안", text)
+        self.assertIn("받는 쪽 작업의 범위가 넓어지는 것도 함께 승인한 것", text)
+        self.assertIn("합치기 제안은 넓어지는 범위를 명시해야 한다", text)
+        self.assertIn("PM이 이유 코멘트와 함께 닫고", text)
+        self.assertIn("다시 열면 되살아난다", text)
+        self.assertIn("계획 단위만 바뀌는 재계획은 승인이 필요 없고 이유만 기록한다", text)
+        self.assertIn("승인 전에는 아무것도 실행하지 않는다", text)
+        self.assertIn("워커는 이슈를 닫거나 라벨을 바꾸지 않는다", text)
+        self.assertIn("https://github.com/rimoir/dam/issues/115", text)
+        self.assertNotIn("현황판", text)
+        rule = (ROOT / ".rulesync/rules/dam.md").read_text(encoding="utf-8")
+        self.assertIn("계획에 없는 단위나 범위 변경은 멈추고 사람에게 묻는다", rule)
+        self.assertNotIn("0015-merge-approve-scope", rule)
+        older = (ROOT / "docs/adr/0007-worker-github-write-and-merge.md").read_text(encoding="utf-8")
+        self.assertIn("이슈 라벨을 바꾸거나 이슈를 직접 닫지 않는다", older)
+        plan = (ROOT / "docs/adr/0002-subagent-driven-development.md").read_text(encoding="utf-8")
+        self.assertIn("계획에 없는 단위를 더하거나 범위를 바꾸면 다시 멈추고 사람에게 묻는다", plan)
+
+
 if __name__ == "__main__":
     unittest.main()

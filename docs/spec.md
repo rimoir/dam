@@ -49,3 +49,5 @@
 사용성 예산의 임시값은 시작 주입 4,000자, state.md 2,000자, log.md 200줄, 훅 10초다. 측정 뒤 고친다. 출처로 확인된 도구 상한은 Claude Code 훅 주입 10,000자와 Codex 훅 약 2,500토큰, 기본 타임아웃 600초다. 이 임시값은 그 안에서 짧게 잡은 추정이다.
 
 출처: https://code.claude.com/docs/en/hooks , https://developers.openai.com/codex/hooks . 이 환경에는 Codex CLI가 없어 사용자 PC의 0.172.0 여부는 확인하지 못했다.
+
+합치기 승인, 이슈를 닫는 주체, 완료 기준이 그대로인 재계획의 결정은 `docs/adr/0015-merge-approve-scope.md`다. 상태는 제안이다. 규칙 원본과 ADR 0002, ADR 0007 본문은 이 문장이 고치지 않는다.
