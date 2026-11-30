@@ -49,6 +49,7 @@ from worker_merge import (  # noqa: E402
 from verify_session import open_verify_session  # noqa: E402
 from review_candidates import OpenWork, proposal_segments  # noqa: E402
 from session_context import (  # noqa: E402
+    INJECT_LIMIT,
     STATE_LIMIT,
     current_branch,
     limit_errors,
@@ -601,16 +602,33 @@ def _place_proposal(state: str, line: str) -> str:
     return text
 
 
-def _fit_proposal(state: str, segments: tuple[str, ...]) -> str | None:
+def _board_text(root: Path) -> str:
+    lines = open_board_lines(root)
+    if not lines:
+        return ""
+    return "\n".join(line for _work_id, line in lines) + "\n"
+
+
+def _fit_proposal(state: str, segments: tuple[str, ...], board_len: int) -> tuple[str | None, str]:
     base = _without_proposal(state)
+    reason = "시작 주입이 상한을 넘겨 제안을 쓰지 않았다"
     for count in range(len(segments), 0, -1):
         body = "; ".join(segments[:count])
         dropped = len(segments) - count
         extra = f" 외 {dropped}건" if dropped else ""
         line = f"{PROPOSAL_MARK} {body}{extra}"
-        if len(_place_proposal(base, line)) <= STATE_LIMIT:
-            return line
-    return None
+        placed = _place_proposal(base, line)
+        state_over = len(placed) > STATE_LIMIT
+        inject_over = board_len + len(placed) > INJECT_LIMIT
+        if count == 1:
+            if state_over:
+                reason = "상태 파일이 상한을 넘겨 제안을 쓰지 않았다"
+            elif inject_over:
+                reason = "시작 주입이 상한을 넘겨 제안을 쓰지 않았다"
+        if state_over or inject_over:
+            continue
+        return line, ""
+    return None, reason
 
 
 def run_review(root: Path, work_id: str, request: str) -> str:
@@ -625,9 +643,9 @@ def run_review(root: Path, work_id: str, request: str) -> str:
     if not segments:
         return "신호 없음\n"
     state = state_path.read_text(encoding="utf-8")
-    line = _fit_proposal(state, segments)
+    line, reason = _fit_proposal(state, segments, len(_board_text(root)))
     if line is None:
-        raise SystemExit("상태 파일이 상한을 넘겨 제안을 쓰지 않았다")
+        raise SystemExit(reason)
     state_path.write_text(_place_proposal(_without_proposal(state), line), encoding="utf-8")
     return line + "\n"
 
