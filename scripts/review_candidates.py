@@ -84,7 +84,7 @@ def signals_from_root(root: Path, now: datetime) -> Signals:
 
 
 UNDO = "상태만 바꾸고 폴더는 지우지 않으며 이슈는 다시 열면 된다"
-REPLAN_UNDO = "기록에 남은 이전 계획 단위를 task.md 계획 칸에 다시 쓴다. 완료 기준은 그대로다."
+REPLAN_UNDO = "재계획 전 커밋의 `.team/sessions/<작업>/task.md`에서 `## 계획` 칸을 다시 쓴다. 완료 기준은 그대로다."
 
 
 def _criteria(task: str) -> tuple[str, ...]:
