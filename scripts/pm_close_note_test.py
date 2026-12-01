@@ -165,6 +165,85 @@ class PmCloseNoteTest(unittest.TestCase):
         self.assertIn("## 교훈 후보", text)
         self.assertIn("- 남김", text)
 
+    def test_receiver_link_prefers_the_work_number_and_keeps_another_repo(self) -> None:
+        module = load_team_session()
+        epic_first = (
+            "https://github.com/rimoir/dam/issues/114\n"
+            "https://github.com/rimoir/dam/issues/15\n"
+        )
+        self.assertEqual(
+            module._receiver_issue_link(epic_first, "15"),
+            "https://github.com/rimoir/dam/issues/15",
+        )
+        other_first = (
+            "https://github.com/other/proj/issues/9\n"
+            "https://github.com/rimoir/dam/issues/15\n"
+        )
+        self.assertEqual(
+            module._receiver_issue_link(other_first, "15"),
+            "https://github.com/rimoir/dam/issues/15",
+        )
+        fragment = "메모 https://github.com/other/proj/issues/15#issuecomment-1 끝\n"
+        self.assertEqual(
+            module._receiver_issue_link(fragment, "15"),
+            "https://github.com/other/proj/issues/15",
+        )
+        listed = "- 이슈 https://github.com/other/proj/issues/15 참고\n"
+        self.assertEqual(
+            module._receiver_issue_link(listed, "15"),
+            "https://github.com/other/proj/issues/15",
+        )
+        epic_only = "https://github.com/other/proj/issues/114\n"
+        self.assertEqual(
+            module._receiver_issue_link(epic_only, "15"),
+            "https://github.com/rimoir/dam/issues/15",
+        )
+        dated = "설명 https://github.com/other/proj/issues/9 더\n"
+        self.assertEqual(
+            module._receiver_issue_link(dated, "2026-12-01-note"),
+            "https://github.com/other/proj/issues/9",
+        )
+        self.assertEqual(
+            module._receiver_issue_link("링크 없음\n", "2026-12-01-note"),
+            "받는 쪽 작업 2026-12-01-note",
+        )
+        (self.root / ".team" / "sessions" / "15" / "task.md").write_text(
+            "# 작업 15\n\nhttps://github.com/rimoir/dam/issues/114\n"
+            "https://github.com/rimoir/dam/issues/15\n\n## 완료 기준\n\n- 기존\n\n"
+            "## 계획\n\n- 남김 | 없음 | a.py | python3 a_test.py\n",
+            encoding="utf-8",
+        )
+        (self.root / ".team" / "board.md").write_text(
+            "- 12: 상태 진행, 담당 미정, 막힘 없음\n"
+            "- 15: 상태 시작, 담당 미정, 막힘 없음\n",
+            encoding="utf-8",
+        )
+        (self.root / ".team" / "sessions" / "12" / "result.md").write_text(
+            "# 결과\n\n## 결과\n\n(아직 없음)\n",
+            encoding="utf-8",
+        )
+        done = run(
+            self.root,
+            "execute",
+            "합치기",
+            "--receiver",
+            "15",
+            "--sender",
+            "12",
+            "--proposal",
+            "3",
+            "--item",
+            "1",
+            "--now",
+            NOW,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        top = first_text_line(
+            (self.root / ".team" / "sessions" / "12" / "result.md").read_text(encoding="utf-8")
+        )
+        self.assertIn("https://github.com/rimoir/dam/issues/15", top)
+        self.assertNotIn("issues/114", top)
+
 
 if __name__ == "__main__":
     unittest.main()
