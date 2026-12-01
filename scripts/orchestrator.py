@@ -837,7 +837,7 @@ def start(root: Path, unit: str) -> dict[str, str]:
     folder = _store(root)
     number = 1 + sum(1 for _found in folder.glob(f"{name}-*.json"))
     record = blank(ok="예", handle=f"{name}-{number}", state="대기")
-    extra: dict[str, str] = {"cwd": str(cwd)}
+    extra: dict[str, str] = {"cwd": str(cwd), "unit": unit}
     owner = work_owning_unit(root, unit)
     if owner and owner != "*":
         extra["work"] = owner
