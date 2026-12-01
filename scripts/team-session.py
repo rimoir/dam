@@ -57,6 +57,8 @@ from session_context import (  # noqa: E402
     render_start_context,
     render_verify_start,
     render_recorded_result,
+    criteria_baseline,
+    criteria_section,
     rotate_log,
     verification_log_line,
     verify_start_or_none,
@@ -631,6 +633,31 @@ def _fit_proposal(state: str, segments: tuple[str, ...], board_len: int) -> tupl
     return None, reason
 
 
+def run_go(root: Path, work_id: str, tool: str) -> str:
+    if tool not in ("Codex", "Claude Code"):
+        raise SystemExit("도구가 아니다")
+    if not valid_work_id(work_id):
+        raise SystemExit("작업ID가 아니다")
+    folder = root / ".team" / "sessions" / work_id
+    task_path = folder / "task.md"
+    log_path = folder / "log.md"
+    if not task_path.is_file() or not log_path.is_file():
+        raise SystemExit("노트가 없다")
+    with task_path.open(encoding="utf-8", newline="") as handle:
+        task_text = handle.read()
+    section = criteria_section(task_text)
+    if section is None:
+        raise SystemExit("완료 기준 칸이 없다")
+    digest = criteria_baseline(section)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    line = f"{stamp} {tool} go 승인 기준선 {digest}"
+    text = log_path.read_text(encoding="utf-8")
+    if text and not text.endswith("\n"):
+        text += "\n"
+    log_path.write_text(text + line + "\n", encoding="utf-8")
+    return line + "\n"
+
+
 def run_review(root: Path, work_id: str, request: str) -> str:
     if request and ISSUE_LINK.fullmatch(request) is None:
         raise SystemExit("이슈 링크 형식이 아니다")
@@ -717,6 +744,9 @@ def main(argv: list[str] | None = None) -> int:
     readonly.add_argument("--command", dest="verify_command", default="")
     plan = sub.add_parser("plan-check", help="기능 계획의 네 칸을 읽기만 한다.")
     plan.add_argument("work_id")
+    go = sub.add_parser("go", help="HR P 승인 기록 줄에 완료 기준 기준선을 남긴다.")
+    go.add_argument("work_id")
+    go.add_argument("--tool", required=True)
     review = sub.add_parser("review", help="새 요청을 알리고 제안 한 줄을 결정 칸에 올린다.")
     review.add_argument("work_id")
     review.add_argument("--request", default="")
@@ -876,6 +906,8 @@ def main(argv: list[str] | None = None) -> int:
             if errors:
                 print("\n".join(errors), file=sys.stderr)
                 return 1
+        elif args.command == "go":
+            sys.stdout.write(run_go(root, args.work_id, args.tool))
         elif args.command == "review":
             sys.stdout.write(run_review(root, args.work_id, args.request))
         elif args.command == "resume":
