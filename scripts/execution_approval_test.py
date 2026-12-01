@@ -61,14 +61,12 @@ class ExecutionApprovalTest(unittest.TestCase):
         self.write_log("12", LINE)
         self.write_log("15", LINE)
         before = self.snapshot()
-        merge = run(
+        kept = run(
             self.root,
             "execute",
-            "합치기",
-            "--receiver",
+            "버리기",
+            "--work",
             "12",
-            "--sender",
-            "15",
             "--proposal",
             "3",
             "--item",
@@ -76,8 +74,8 @@ class ExecutionApprovalTest(unittest.TestCase):
             "--now",
             NOW,
         )
-        self.assertEqual(merge.returncode, 0, merge.stderr)
-        self.assertIn("통과", merge.stdout)
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        self.assertIn("통과", kept.stdout)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(log_has_go((self.root / ".team" / "sessions" / "12" / "log.md").read_text(encoding="utf-8")))
         self.write_log("12", f"{NOW} Codex go 승인 기준선 abcdef123456")
