@@ -65,6 +65,8 @@ from session_context import (  # noqa: E402
     criteria_section,
     plan_unit_change,
     read_plan_units,
+    blocked_finished_units,
+    finished_unit_names,
     rotate_log,
     verification_log_line,
     verify_start_or_none,
@@ -782,7 +784,13 @@ def run_replan(root: Path, work_id: str, reason: str) -> str:
     previous = _previous_task(root, work_id)
     if previous is None:
         raise SystemExit("이전 계획을 읽지 못했다")
-    changes = plan_unit_change(read_plan_units(previous), read_plan_units(task_text))
+    before_units = read_plan_units(previous)
+    after_units = read_plan_units(task_text)
+    blocked = blocked_finished_units(before_units, after_units, finished_unit_names(log_text))
+    if blocked:
+        shown = ", ".join(blocked)
+        raise SystemExit(f"단위 {shown} 는 결과가 나왔다. 새 단위로 더해라.")
+    changes = plan_unit_change(before_units, after_units)
     if not changes:
         raise SystemExit("바뀐 단위가 없다")
     tool = _go_tool(log_text)

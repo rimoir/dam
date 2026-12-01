@@ -389,14 +389,26 @@ def plan_unit_change(
     added = [name for name in after_names if name not in before_known]
     removed = [name for name in before_names if name not in after_known]
     before_files: dict[str, str] = {}
-    for name, _dep, files, _check in before:
+    before_deps: dict[str, str] = {}
+    before_checks: dict[str, str] = {}
+    for name, dep, files, check in before:
         before_files.setdefault(name, files)
-    changed_files: list[str] = []
-    seen: set[str] = set()
-    for name, _dep, files, _check in after:
-        if name in before_files and before_files[name] != files and name not in seen:
-            changed_files.append(name)
-            seen.add(name)
+        before_deps.setdefault(name, dep)
+        before_checks.setdefault(name, check)
+
+    def changed(previous: dict[str, str], index: int) -> list[str]:
+        found: list[str] = []
+        seen: set[str] = set()
+        for item in after:
+            name = item[0]
+            if name in previous and previous[name] != item[index] and name not in seen:
+                found.append(name)
+                seen.add(name)
+        return found
+
+    changed_files = changed(before_files, 2)
+    changed_deps = changed(before_deps, 1)
+    changed_checks = changed(before_checks, 3)
     shared_before = [name for name in before_names if name in after_known]
     shared_after = [name for name in after_names if name in before_known]
     parts: list[str] = []
@@ -408,7 +420,62 @@ def plan_unit_change(
         parts.append("순서 " + ",".join(after_names))
     if changed_files:
         parts.append("파일 " + ",".join(changed_files))
+    if changed_deps:
+        parts.append("의존 " + ",".join(changed_deps))
+    if changed_checks:
+        parts.append("검증 " + ",".join(changed_checks))
     return " ".join(parts)
+
+
+def finished_unit_names(log_text: str) -> tuple[str, ...]:
+    found: list[str] = []
+    seen: set[str] = set()
+    for line in log_text.splitlines():
+        name = _end_unit_name(line.split())
+        if name and name not in seen:
+            seen.add(name)
+            found.append(name)
+    return tuple(found)
+
+
+def _end_unit_name(parts: list[str]) -> str:
+    if (
+        len(parts) >= 6
+        and parts[1] == "Claude"
+        and parts[2] == "Code"
+        and parts[3] == "종료"
+        and parts[4] == "판정"
+    ):
+        rest = parts[5:]
+    elif len(parts) >= 5 and parts[1] == "Codex" and parts[2] == "종료" and parts[3] == "판정":
+        rest = parts[4:]
+    else:
+        return ""
+    if "단위" not in rest:
+        return ""
+    name = " ".join(rest[rest.index("단위") + 1 :])
+    return name.strip()
+
+
+def blocked_finished_units(
+    before: tuple[tuple[str, str, str, str], ...],
+    after: tuple[tuple[str, str, str, str], ...],
+    names: tuple[str, ...],
+) -> tuple[str, ...]:
+    def grouped(units: tuple[tuple[str, str, str, str], ...]) -> dict[str, list[tuple[str, str, str, str]]]:
+        found: dict[str, list[tuple[str, str, str, str]]] = {}
+        for item in units:
+            found.setdefault(item[0], []).append(item)
+        return found
+
+    old = grouped(before)
+    new = grouped(after)
+    blocked: list[str] = []
+    for name in names:
+        if old.get(name) == new.get(name):
+            continue
+        blocked.append(name)
+    return tuple(blocked)
 
 
 def log_has_go(text: str) -> bool:
