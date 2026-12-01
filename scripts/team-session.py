@@ -1255,10 +1255,11 @@ def run_undo(root: Path, work_id: str, tool: str) -> str:
         handle.truncate()
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = f"{stamp} {tool} 재개 되살림 작업 {work_id}"
-    text = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
+    text = _read_kept(log_path) if log_path.is_file() else ""
+    ending = "\r\n" if "\r\n" in text else "\n"
     if text and not text.endswith("\n"):
-        text += "\n"
-    log_path.write_text(text + line + "\n", encoding="utf-8")
+        text += ending
+    _write_note(log_path, text + line + ending)
     return line + "\n"
 
 
