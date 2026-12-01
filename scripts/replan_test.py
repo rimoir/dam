@@ -122,9 +122,25 @@ class ReplanTest(unittest.TestCase):
         broken = run(self.root, "replan", "124", "--reason", "첫 줄\n둘째 줄")
         self.assertNotEqual(broken.returncode, 0)
         self.assertIn("줄바꿈", broken.stderr)
+        for mark in ("\u2028", "\u2029", "\v", "\f", "\x85", "\x1c", "\x1d", "\x1e"):
+            reason = f"이{mark}유"
+            done = run(self.root, "replan", "124", "--reason", reason)
+            self.assertNotEqual(done.returncode, 0, repr(mark))
+            self.assertIn("줄바꿈", done.stderr)
+            again = run(self.root, "replan", "124", "--reason", reason)
+            self.assertNotEqual(again.returncode, 0, repr(mark))
         self.assertEqual((self.folder / "log.md").read_text(encoding="utf-8"), before_log)
         self.assertEqual((self.folder / "state.md").read_text(encoding="utf-8"), before_state)
         self.assertEqual((self.folder / "task.md").read_bytes(), before_task)
+        self.assertNotIn("재계획", (self.folder / "log.md").read_text(encoding="utf-8"))
+
+    def test_issue_one_line_flattens_the_same_breaks(self) -> None:
+        from issue_tracker import one_line
+
+        self.assertEqual(one_line("a\r\nb"), "a  b")
+        for mark in ("\u2028", "\u2029", "\v", "\f", "\x85", "\x1c", "\x1d", "\x1e"):
+            flat = one_line(f"이{mark}유")
+            self.assertEqual(flat.splitlines(), ["이 유"], repr(mark))
 
     def test_same_input_twice_stays_one_line(self) -> None:
         self.write_plan(PLAN + "- 셋 | 없음 | c.py | python3 c_test.py\n")
