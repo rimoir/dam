@@ -710,7 +710,7 @@ def _fill_result(text: str, sentence: str) -> str:
     parts = text.splitlines(keepends=True)
     start = None
     for index, raw in enumerate(parts):
-        if raw.strip() == "## 결과":
+        if _heading_line(raw) == "## 결과":
             start = index + 1
             break
     if start is None:
@@ -736,7 +736,7 @@ def _fill_result(text: str, sentence: str) -> str:
     return head + sentence + "\n" + tail
 
 
-def _status_replaced(text: str, work_id: str, status: str) -> tuple[str, str]:
+def _status_replaced(text: str, work_id: str, status: str, who: str) -> tuple[str, str]:
     prefix = f"- {work_id}:"
     previous = None
     out: list[str] = []
@@ -746,12 +746,12 @@ def _status_replaced(text: str, work_id: str, status: str) -> tuple[str, str]:
         if bare.startswith(prefix):
             match = _STATUS_ONLY.fullmatch(bare)
             if match is None or not match.group(1).startswith(prefix):
-                raise SystemExit("보내는 쪽 현황판 줄을 상태만 바꿀 수 없다")
+                raise SystemExit(f"{who} 현황판 줄을 상태만 바꿀 수 없다")
             previous = match.group(2)
             bare = f"{match.group(1)}{status}{match.group(3)}"
         out.append(bare + ending)
     if previous is None:
-        raise SystemExit("보내는 쪽 현황판 줄이 없다")
+        raise SystemExit(f"{who} 현황판 줄이 없다")
     return "".join(out), previous
 
 
@@ -773,7 +773,7 @@ def apply_merge(root: Path, receiver: str, sender: str) -> None:
         raise SystemExit("보내는 쪽 task.md가 없다")
     with board_path.open("r+", encoding="utf-8", newline="") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        updated, previous = _status_replaced(handle.read(), sender, f"합침({receiver})")
+        updated, previous = _status_replaced(handle.read(), sender, f"합침({receiver})", "보내는 쪽")
         sender_task = sender_task_path.read_text(encoding="utf-8")
         receiver_task = receiver_task_path.read_text(encoding="utf-8")
         moved = [f"- (작업 {sender}에서) {item}" for item in _criteria_items(sender_task)]
@@ -806,6 +806,44 @@ def apply_merge(root: Path, receiver: str, sender: str) -> None:
         handle.truncate()
 
 
+def _euro(word: str) -> str:
+    if not word:
+        return "로"
+    last = word[-1]
+    code = ord(last)
+    if 0xAC00 <= code <= 0xD7A3:
+        batchim = (code - 0xAC00) % 28
+        if batchim not in {0, 8}:
+            return "으로"
+    return "로"
+
+
+def apply_discard(root: Path, work_id: str, reason: str, link: str) -> None:
+    board_path = root / ".team" / "board.md"
+    if not board_path.is_file():
+        raise SystemExit("대상 현황판 줄이 없다")
+    result_path = root / ".team" / "sessions" / work_id / "result.md"
+    with board_path.open("r+", encoding="utf-8", newline="") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        updated, previous = _status_replaced(handle.read(), work_id, "버림", "대상")
+        sentence = "\n".join(
+            (
+                f"이유: {redact(reason.strip())}",
+                f"근거: {redact(link.strip())}",
+                f"원래 상태: {previous}",
+                f"되돌리기: 현황판 상태 칸을 {previous}{_euro(previous)} 되돌린다.",
+            )
+        )
+        if result_path.is_file():
+            result_text = result_path.read_text(encoding="utf-8")
+        else:
+            result_text = f"# 결과 {work_id}\n\n## 결과\n\n(아직 없음)\n"
+        _write_note(result_path, _fill_result(result_text, sentence))
+        handle.seek(0)
+        handle.write(updated)
+        handle.truncate()
+
+
 def run_execute(
     root: Path,
     kind: str,
@@ -816,6 +854,8 @@ def run_execute(
     proposal: str,
     item: str,
     now: datetime,
+    reason: str = "",
+    link: str = "",
 ) -> str:
     if kind == "합치기":
         sides = (("받는 쪽", receiver), ("보내는 쪽", sender))
@@ -825,6 +865,14 @@ def run_execute(
         sides = (("대상", work),)
         if not work:
             raise SystemExit("대상이 없다")
+        if not reason.strip():
+            raise SystemExit("이유가 없다")
+        if not is_one_line(reason):
+            raise SystemExit("이유에 줄바꿈이 있다")
+        if not link.strip():
+            raise SystemExit("근거 링크가 없다")
+        if not is_one_line(link):
+            raise SystemExit("근거 링크에 줄바꿈이 있다")
     else:
         raise SystemExit("종류가 아니다")
     problems: list[str] = []
@@ -846,6 +894,8 @@ def run_execute(
         raise SystemExit("\n".join(problems))
     if kind == "합치기":
         apply_merge(root, receiver, sender)
+    elif kind == "버리기":
+        apply_discard(root, work, reason, link)
     return "통과\n"
 
 
@@ -1132,6 +1182,8 @@ def main(argv: list[str] | None = None) -> int:
     execute.add_argument("--proposal", required=True)
     execute.add_argument("--item", required=True)
     execute.add_argument("--now", required=True)
+    execute.add_argument("--reason", default="")
+    execute.add_argument("--link", default="")
     go = sub.add_parser("go", help="HR P 승인 기록 줄에 완료 기준 기준선을 남긴다.")
     go.add_argument("work_id")
     go.add_argument("--tool", required=True)
@@ -1313,6 +1365,8 @@ def main(argv: list[str] | None = None) -> int:
                     proposal=args.proposal,
                     item=args.item,
                     now=moment,
+                    reason=args.reason,
+                    link=args.link,
                 )
             )
         elif args.command == "go":

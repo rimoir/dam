@@ -60,7 +60,14 @@ class ExecutionApprovalTest(unittest.TestCase):
 
         self.write_log("12", LINE)
         self.write_log("15", LINE)
-        before = self.snapshot()
+        (self.root / ".team" / "board.md").write_text(
+            "- 12: 상태 진행, 담당 미정, 막힘 없음\n",
+            encoding="utf-8",
+        )
+        (self.root / ".team" / "sessions" / "12" / "result.md").write_text(
+            "# 결과\n\n## 결과\n\n(아직 없음)\n",
+            encoding="utf-8",
+        )
         kept = run(
             self.root,
             "execute",
@@ -73,10 +80,14 @@ class ExecutionApprovalTest(unittest.TestCase):
             "1",
             "--now",
             NOW,
+            "--reason",
+            "오래 멈췄다",
+            "--link",
+            "https://example.invalid/12",
         )
         self.assertEqual(kept.returncode, 0, kept.stderr)
         self.assertIn("통과", kept.stdout)
-        self.assertEqual(self.snapshot(), before)
+        self.assertIn("버림", (self.root / ".team" / "board.md").read_text(encoding="utf-8"))
         self.assertFalse(log_has_go((self.root / ".team" / "sessions" / "12" / "log.md").read_text(encoding="utf-8")))
         self.write_log("12", f"{NOW} Codex go 승인 기준선 abcdef123456")
         only_go = run(
@@ -91,6 +102,10 @@ class ExecutionApprovalTest(unittest.TestCase):
             "1",
             "--now",
             NOW,
+            "--reason",
+            "오래 멈췄다",
+            "--link",
+            "https://example.invalid/12",
         )
         self.assertNotEqual(only_go.returncode, 0)
         self.assertIn("승인 기록", only_go.stderr)
@@ -119,6 +134,10 @@ class ExecutionApprovalTest(unittest.TestCase):
                 "1",
                 "--now",
                 NOW,
+                "--reason",
+                "오래 멈췄다",
+                "--link",
+                "https://example.invalid/12",
             )
             self.assertNotEqual(done.returncode, 0, line)
             self.assertIn(needle, done.stderr)
@@ -150,7 +169,14 @@ class ExecutionApprovalTest(unittest.TestCase):
     def test_a_later_complete_line_passes(self) -> None:
         incomplete = f"{NOW} Codex 재개 승인 시각 {NOW} 제안 3 항목 1"
         self.write_log("12", incomplete + "\n" + LINE)
-        before = self.snapshot()
+        (self.root / ".team" / "board.md").write_text(
+            "- 12: 상태 진행, 담당 미정, 막힘 없음\n",
+            encoding="utf-8",
+        )
+        (self.root / ".team" / "sessions" / "12" / "result.md").write_text(
+            "# 결과\n\n## 결과\n\n(아직 없음)\n",
+            encoding="utf-8",
+        )
         done = run(
             self.root,
             "execute",
@@ -163,10 +189,14 @@ class ExecutionApprovalTest(unittest.TestCase):
             "1",
             "--now",
             NOW,
+            "--reason",
+            "오래 멈췄다",
+            "--link",
+            "https://example.invalid/12",
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("통과", done.stdout)
-        self.assertEqual(self.snapshot(), before)
+        self.assertIn("버림", (self.root / ".team" / "board.md").read_text(encoding="utf-8"))
 
     def test_empty_proposal_or_item_does_not_match_a_blank_field(self) -> None:
         before_cases = (
@@ -182,7 +212,20 @@ class ExecutionApprovalTest(unittest.TestCase):
         for line, extra in before_cases:
             self.write_log("12", line)
             before = self.snapshot()
-            done = run(self.root, "execute", "버리기", "--work", "12", *extra, "--now", NOW)
+            done = run(
+                self.root,
+                "execute",
+                "버리기",
+                "--work",
+                "12",
+                *extra,
+                "--now",
+                NOW,
+                "--reason",
+                "오래 멈췄다",
+                "--link",
+                "https://example.invalid/12",
+            )
             self.assertNotEqual(done.returncode, 0, extra)
             self.assertIn("12", done.stderr)
             self.assertEqual(self.snapshot(), before)
@@ -202,6 +245,10 @@ class ExecutionApprovalTest(unittest.TestCase):
             "1",
             "--now",
             "2026-11-30T00:00:00Z",
+            "--reason",
+            "오래 멈췄다",
+            "--link",
+            "https://example.invalid/12",
         )
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("아직", done.stderr)

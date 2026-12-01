@@ -39,6 +39,12 @@ class WorkerBlockTest(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder / "log.md").write_text(f"# 로그\n{LINE}\n", encoding="utf-8")
             (folder / "task.md").write_text("# 작업\n", encoding="utf-8")
+            (folder / "result.md").write_text("# 결과\n\n## 결과\n\n(아직 없음)\n", encoding="utf-8")
+        (self.root / ".team" / "board.md").write_text(
+            "- 12: 상태 진행, 담당 미정, 막힘 없음\n"
+            "- 15: 상태 시작, 담당 미정, 막힘 없음\n",
+            encoding="utf-8",
+        )
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -76,6 +82,10 @@ class WorkerBlockTest(unittest.TestCase):
             "1",
             "--now",
             NOW,
+            "--reason",
+            "오래 멈췄다",
+            "--link",
+            "https://example.invalid/12",
         )
 
     def test_running_worker_refuses_and_idle_passes(self) -> None:
