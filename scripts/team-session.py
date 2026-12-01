@@ -50,6 +50,7 @@ from worker_merge import (  # noqa: E402
 )
 from verify_session import open_verify_session  # noqa: E402
 from review_candidates import OpenWork, proposal_from_root, proposal_segments  # noqa: E402
+from orchestrator import worker_block  # noqa: E402
 from session_context import (  # noqa: E402
     INJECT_LIMIT,
     STATE_LIMIT,
@@ -674,6 +675,12 @@ def run_execute(
     else:
         raise SystemExit("종류가 아니다")
     problems: list[str] = []
+    for label, work_id in sides:
+        blocked = worker_block(root, work_id)
+        if blocked:
+            problems.append(f"{label} {blocked}")
+    if problems:
+        raise SystemExit("\n".join(problems))
     for label, work_id in sides:
         path = root / ".team" / "sessions" / work_id / "log.md"
         if not path.is_file():

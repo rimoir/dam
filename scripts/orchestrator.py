@@ -876,6 +876,59 @@ def worker_phase(root: Path, loaded: dict[str, str]) -> str:
     return "진행"
 
 
+def worker_block(root: Path, work_id: str) -> str | None:
+    folder = root / ".team" / "orchestrator"
+    try:
+        info = folder.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return f"작업 {work_id} 워커를 알 수 없음"
+    if not stat.S_ISDIR(info.st_mode):
+        return f"작업 {work_id} 워커를 알 수 없음"
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        return f"작업 {work_id} 워커를 알 수 없음"
+    unknown = False
+    running = False
+    for entry in entries:
+        if not entry.name.endswith(".json"):
+            continue
+        handle = entry.name[: -len(".json")]
+        if HANDLE.fullmatch(handle) is None:
+            continue
+        try:
+            loaded = json.loads(entry.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            unknown = True
+            continue
+        if not isinstance(loaded, dict):
+            unknown = True
+            continue
+        try:
+            record = {str(key): str(value) for key, value in loaded.items()}
+        except (TypeError, ValueError):
+            unknown = True
+            continue
+        if record.get("work") != work_id:
+            continue
+        try:
+            phase = worker_phase(root, record)
+        except OSError:
+            unknown = True
+            continue
+        if phase in {"진행", "대기"}:
+            running = True
+        elif phase != "끝":
+            unknown = True
+    if unknown:
+        return f"작업 {work_id} 워커를 알 수 없음"
+    if running:
+        return f"작업 {work_id}에서 워커가 돈다"
+    return None
+
+
 def poll(root: Path, handle: str) -> dict[str, str]:
     try:
         loaded = _load(root, handle)
