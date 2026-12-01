@@ -673,12 +673,19 @@ def _criteria_items(task: str) -> list[str]:
     return found
 
 
+def _heading_line(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("\ufeff"):
+        text = text[1:].strip()
+    return text
+
+
 def _insert_before_heading(text: str, heading: str, addition: str) -> str:
     parts = text.splitlines(keepends=True)
     start = None
     end = len(parts)
     for index, raw in enumerate(parts):
-        if raw.strip() == heading:
+        if _heading_line(raw) == heading:
             start = index + 1
             break
     if start is None:
@@ -782,7 +789,7 @@ def apply_merge(root: Path, receiver: str, sender: str) -> None:
             f"원래 상태: {previous}. "
             f"되돌리기: 현황판 상태 칸을 {previous}로 되돌리고, "
             f"받는 쪽 작업 {receiver}의 task.md 완료 기준에서 "
-            f"`(작업 {sender}에서)`로 시작하는 줄을 지운다."
+            f"`- (작업 {sender}에서)`로 시작하는 줄을 지운다."
         )
         if sender_result_path.is_file():
             result_text = sender_result_path.read_text(encoding="utf-8")
