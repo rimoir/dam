@@ -755,6 +755,47 @@ def _status_replaced(text: str, work_id: str, status: str, who: str) -> tuple[st
     return "".join(out), previous
 
 
+_ISSUE_URL = re.compile(
+    r"https://github\.com/([^/\s]+)/([^/\s]+)/issues/([0-9]+)(?:[?#][^\s]*)?"
+)
+
+
+def _issue_urls(task: str) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for match in _ISSUE_URL.finditer(task):
+        url = f"https://github.com/{match.group(1)}/{match.group(2)}/issues/{match.group(3)}"
+        if url in seen:
+            continue
+        seen.add(url)
+        found.append((url, match.group(3)))
+    return found
+
+
+def _receiver_issue_link(task: str, receiver: str) -> str:
+    urls = _issue_urls(task)
+    if receiver.isdigit():
+        for url, number in urls:
+            if number == receiver:
+                return url
+        return f"https://github.com/rimoir/dam/issues/{receiver}"
+    if urls:
+        return urls[0][0]
+    return f"받는 쪽 작업 {receiver}"
+
+
+def _prepend_line(text: str, line: str) -> str:
+    bom = ""
+    body = text
+    if body.startswith("\ufeff"):
+        bom = "\ufeff"
+        body = body[1:]
+    prefix = line + "\n"
+    if body.startswith(prefix):
+        return bom + body
+    return bom + prefix + body
+
+
 def _write_note(path: Path, text: str) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         handle.write(text)
@@ -948,7 +989,10 @@ def apply_merge(root: Path, receiver: str, sender: str) -> None:
             result_text = (
                 f"# 결과 {sender}\n\n## 결과\n\n(아직 없음)\n\n## 교훈 후보\n\n- (아직 없음)\n"
             )
-        new_result = _fill_result(result_text, sentence)
+        new_result = _prepend_line(
+            _fill_result(result_text, sentence),
+            f"PM 닫기: 합침 {_receiver_issue_link(receiver_task, receiver)}",
+        )
         if new_task != receiver_task:
             _write_note(receiver_task_path, new_task)
         _write_note(sender_result_path, new_result)
@@ -989,7 +1033,13 @@ def apply_discard(root: Path, work_id: str, reason: str, link: str) -> None:
             result_text = result_path.read_text(encoding="utf-8")
         else:
             result_text = f"# 결과 {work_id}\n\n## 결과\n\n(아직 없음)\n"
-        _write_note(result_path, _fill_result(result_text, sentence))
+        _write_note(
+            result_path,
+            _prepend_line(
+                _fill_result(result_text, sentence),
+                f"PM 닫기: 버림 이유 {redact(reason.strip())} 근거 {redact(link.strip())}",
+            ),
+        )
         handle.seek(0)
         handle.write(updated)
         handle.truncate()
