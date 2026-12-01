@@ -26,6 +26,7 @@ WORK_ID = re.compile(
     r"^(?:[0-9]+|[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(?:-[a-z0-9]+)*)$"
 )
 CLOSED = frozenset({"완료", "닫힘"})
+_MERGED_STATUS = re.compile(r"^합침\(.*\)$")
 MODES = ("조사", "작은 수정", "기능", "이어받기")
 BOARD_LINE = re.compile(
     r"^- (?P<id>\S+): 상태 (?P<status>[^,]+), 담당 [^,]+, 막힘 .*$"
@@ -59,6 +60,13 @@ def current_branch(root: Path) -> str:
     return done.stdout.strip()
 
 
+def closed_status(status: str) -> bool:
+    text = status.strip()
+    if text in CLOSED or text == "버림":
+        return True
+    return _MERGED_STATUS.fullmatch(text) is not None
+
+
 def open_board_lines(root: Path) -> list[tuple[str, str]]:
     path = root / ".team" / "board.md"
     if not path.is_file():
@@ -68,7 +76,7 @@ def open_board_lines(root: Path) -> list[tuple[str, str]]:
         match = BOARD_LINE.fullmatch(raw)
         if match is None:
             continue
-        if match.group("status").strip() in CLOSED:
+        if closed_status(match.group("status")):
             continue
         if raw.endswith(", GitHub 닫힘") or raw.endswith(", GitHub 완료"):
             continue
