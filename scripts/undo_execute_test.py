@@ -181,6 +181,60 @@ class UndoExecuteTest(unittest.TestCase):
         self.assertIn("출처", empty.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    def test_undo_does_not_call_the_issue_tracker(self) -> None:
+        import importlib.util
+
+        import issue_tracker
+
+        merged = self.merge()
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        calls: list[str] = []
+
+        def guard(name: str):
+            def wrapped(self, *args, **kwargs):
+                calls.append(name)
+                raise AssertionError(name)
+
+            return wrapped
+
+        originals = {}
+        for name in ("_write", "close_issue", "add_label", "comment", "comment_on_pull"):
+            originals[name] = getattr(issue_tracker.GithubIssueTracker, name)
+            setattr(issue_tracker.GithubIssueTracker, name, guard(name))
+        try:
+            spec = importlib.util.spec_from_file_location("team_session_undo", SCRIPT)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            module.run_undo(self.root, "12", "Codex")
+        finally:
+            for name, original in originals.items():
+                setattr(issue_tracker.GithubIssueTracker, name, original)
+        self.assertEqual(calls, [])
+
+    def test_bom_task_keeps_its_mark_and_a_broken_sentence_writes_nothing(self) -> None:
+        merged = self.merge()
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        task_path = self.root / ".team" / "sessions" / "15" / "task.md"
+        task_path.write_bytes(b"\xef\xbb\xbf" + task_path.read_bytes())
+        revived = self.undo()
+        self.assertEqual(revived.returncode, 0, revived.stderr)
+        restored = task_path.read_bytes()
+        self.assertTrue(restored.startswith(b"\xef\xbb\xbf"))
+        self.assertNotIn("(작업 12에서)", restored.decode("utf-8"))
+        self.tearDown()
+        self.setUp()
+        self.merge()
+        result_path = self.root / ".team" / "sessions" / "12" / "result.md"
+        result_path.write_text(
+            "# 결과\n\n## 결과\n\n원래 상태: 진행\n되돌리기: `(작업` 만 있다\n",
+            encoding="utf-8",
+        )
+        before = self.snapshot()
+        broken = self.undo()
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn("식별", broken.stderr)
+        self.assertEqual(self.snapshot(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

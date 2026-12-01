@@ -981,7 +981,8 @@ def apply_merge(root: Path, receiver: str, sender: str) -> None:
             f"원래 상태: {previous}. "
             f"되돌리기: 현황판 상태 칸을 {previous}로 되돌리고, "
             f"받는 쪽 작업 {receiver}의 task.md 완료 기준에서 "
-            f"`- (작업 {sender}에서)`로 시작하는 줄을 지운다."
+            f"`- (작업 {sender}에서)`로 시작하는 줄을 지운다. "
+            f"이슈 다시 열기는 PM 단계."
         )
         if sender_result_path.is_file():
             result_text = sender_result_path.read_text(encoding="utf-8")
@@ -1026,7 +1027,7 @@ def apply_discard(root: Path, work_id: str, reason: str, link: str) -> None:
                 f"이유: {redact(reason.strip())}",
                 f"근거: {redact(link.strip())}",
                 f"원래 상태: {previous}",
-                f"되돌리기: 현황판 상태 칸을 {previous}{_euro(previous)} 되돌린다.",
+                f"되돌리기: 현황판 상태 칸을 {previous}{_euro(previous)} 되돌린다. 이슈 다시 열기는 PM 단계.",
             )
         )
         if result_path.is_file():
@@ -1101,6 +1102,83 @@ def run_execute(
     elif kind == "버리기":
         apply_discard(root, work, reason, link)
     return "통과\n"
+
+
+_ORIGINAL_STATUS = re.compile(r"원래 상태:\s*([^\s.]+)")
+_SOURCE_MARKER = re.compile(r"`- \(작업 ([^)]+)에서\)`")
+_RECEIVER_WORK = re.compile(r"받는 쪽 작업 ([0-9A-Za-z-]+)")
+
+
+def _drop_source_lines(task: str, prefix: str) -> tuple[str, int]:
+    bom = ""
+    body = task
+    if body.startswith("\ufeff"):
+        bom = "\ufeff"
+        body = body[1:]
+    kept: list[str] = []
+    removed = 0
+    for raw in body.splitlines(keepends=True):
+        bare = raw.rstrip("\r\n")
+        if bare.lstrip(" \t").startswith(prefix):
+            removed += 1
+            continue
+        kept.append(raw)
+    return bom + "".join(kept), removed
+
+
+def _undo_request(text: str, work_id: str) -> tuple[str, str | None, str | None]:
+    if "되돌리기:" not in text or _ORIGINAL_STATUS.search(text) is None:
+        raise SystemExit("되돌리는 법이 없다")
+    status = _ORIGINAL_STATUS.search(text).group(1)
+    marker = _SOURCE_MARKER.search(text)
+    receiver = _RECEIVER_WORK.search(text)
+    if marker or "(작업" in text:
+        if marker is None or receiver is None or marker.group(1) != work_id:
+            raise SystemExit("출처 줄을 식별할 수 없다")
+        return status, receiver.group(1), f"- (작업 {work_id}에서)"
+    return status, None, None
+
+
+def run_undo(root: Path, work_id: str, tool: str) -> str:
+    if tool not in ("Codex", "Claude Code"):
+        raise SystemExit("도구가 아니다")
+    if not valid_work_id(work_id):
+        raise SystemExit("작업ID가 아니다")
+    folder = root / ".team" / "sessions" / work_id
+    result_path = folder / "result.md"
+    log_path = folder / "log.md"
+    board_path = root / ".team" / "board.md"
+    if not result_path.is_file():
+        raise SystemExit("되돌리는 법이 없다")
+    status, receiver, prefix = _undo_request(result_path.read_text(encoding="utf-8"), work_id)
+    new_task = None
+    task_path = None
+    if prefix:
+        if receiver is None:
+            raise SystemExit("출처 줄을 식별할 수 없다")
+        task_path = root / ".team" / "sessions" / receiver / "task.md"
+        if not task_path.is_file():
+            raise SystemExit("받는 쪽 task.md가 없다")
+        new_task, removed = _drop_source_lines(task_path.read_text(encoding="utf-8"), prefix)
+        if removed == 0:
+            raise SystemExit("지울 출처 줄이 없다")
+    if not board_path.is_file():
+        raise SystemExit("대상 현황판 줄이 없다")
+    with board_path.open("r+", encoding="utf-8", newline="") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        new_board, _previous = _status_replaced(handle.read(), work_id, status, "대상")
+        if task_path is not None and new_task is not None:
+            _write_note(task_path, new_task)
+        handle.seek(0)
+        handle.write(new_board)
+        handle.truncate()
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    line = f"{stamp} {tool} 재개 되살림 작업 {work_id}"
+    text = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
+    if text and not text.endswith("\n"):
+        text += "\n"
+    log_path.write_text(text + line + "\n", encoding="utf-8")
+    return line + "\n"
 
 
 def run_go(root: Path, work_id: str, tool: str) -> str:
@@ -1388,6 +1466,9 @@ def main(argv: list[str] | None = None) -> int:
     execute.add_argument("--now", required=True)
     execute.add_argument("--reason", default="")
     execute.add_argument("--link", default="")
+    undo = sub.add_parser("되살리기", help="노트에 적힌 되돌리는 법대로 합침이나 버림을 되돌린다.")
+    undo.add_argument("work_id")
+    undo.add_argument("--tool", required=True)
     go = sub.add_parser("go", help="HR P 승인 기록 줄에 완료 기준 기준선을 남긴다.")
     go.add_argument("work_id")
     go.add_argument("--tool", required=True)
@@ -1573,6 +1654,8 @@ def main(argv: list[str] | None = None) -> int:
                     link=args.link,
                 )
             )
+        elif args.command == "되살리기":
+            sys.stdout.write(run_undo(root, args.work_id, args.tool))
         elif args.command == "go":
             sys.stdout.write(run_go(root, args.work_id, args.tool))
         elif args.command == "replan":
