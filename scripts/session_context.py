@@ -483,6 +483,41 @@ def _latest_baseline(log_text: str) -> str | None:
     return baseline
 
 
+def criteria_line_delta(before: str, after: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    def kept(text: str) -> list[str]:
+        return [line for line in text.splitlines() if line.strip()]
+
+    def missing(source: list[str], other: list[str]) -> list[str]:
+        pool = list(other)
+        gone: list[str] = []
+        for line in source:
+            if line in pool:
+                pool.remove(line)
+            else:
+                gone.append(line)
+        return gone
+
+    old = kept(before)
+    new = kept(after)
+    return tuple(missing(old, new)), tuple(missing(new, old))
+
+
+def criteria_change_lines(
+    head_task: str | None,
+    current_task: str,
+    log_text: str,
+) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    if head_task is None:
+        return None
+    before = criteria_section(head_task)
+    after = criteria_section(current_task)
+    if before is None or after is None:
+        return None
+    if criteria_baseline(before) != _latest_baseline(log_text):
+        return None
+    return criteria_line_delta(before, after)
+
+
 def criteria_scope(task: str, log_text: str) -> str:
     section = criteria_section(task)
     if section is None:

@@ -59,6 +59,7 @@ from session_context import (  # noqa: E402
     render_verify_start,
     render_recorded_result,
     criteria_baseline,
+    criteria_change_lines,
     criteria_scope,
     criteria_section,
     plan_unit_change,
@@ -723,6 +724,26 @@ def _add_decision_line(state: str, line: str) -> str:
     return text
 
 
+def _criteria_refusal(root: Path, work_id: str, task_text: str, log_text: str) -> str:
+    tool = _go_tool(log_text) or "Codex"
+    lines = ["완료 기준이 달라 재계획을 진행하지 않았다"]
+    changed = criteria_change_lines(_previous_task(root, work_id), task_text, log_text)
+    if changed is None:
+        lines.append("완료 기준이 기준선과 다르다")
+    else:
+        removed, added = changed
+        lines.extend(f"빠진 줄: {line}" for line in removed)
+        lines.extend(f"더한 줄: {line}" for line in added)
+        if not removed and not added:
+            lines.append("완료 기준 바이트가 기준선과 다르다")
+    lines.append(
+        "HR P 승인이 필요하다. "
+        f"사람이 python3 scripts/team-session.py go {work_id} --tool {tool} "
+        "로 승인 기록 줄을 다시 남기면 그 줄이 새 기준선이 된다."
+    )
+    return "\n".join(lines)
+
+
 def run_replan(root: Path, work_id: str, reason: str) -> str:
     if not valid_work_id(work_id):
         raise SystemExit("작업ID가 아니다")
@@ -743,7 +764,7 @@ def run_replan(root: Path, work_id: str, reason: str) -> str:
         task_text = handle.read()
     log_text = log_path.read_text(encoding="utf-8")
     if criteria_scope(task_text, log_text) != "그대로":
-        raise SystemExit("완료 기준이 달라 재계획을 진행하지 않았다")
+        raise SystemExit(_criteria_refusal(root, work_id, task_text, log_text))
     previous = _previous_task(root, work_id)
     if previous is None:
         raise SystemExit("이전 계획을 읽지 못했다")
