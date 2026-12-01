@@ -760,6 +760,157 @@ def _write_note(path: Path, text: str) -> None:
         handle.write(text)
 
 
+_SCOPE_MARK = "옮겨 오는 완료 기준"
+_EXTRA_ITEMS = re.compile(r" 외 [0-9]+건$")
+
+
+_SEGMENT_BREAK = re.compile(r"; (?=종류:|신호 근거 새 요청)")
+
+
+def _proposal_segments(root: Path, receiver: str) -> list[str]:
+    path = root / ".team" / "sessions" / receiver / "state.md"
+    if not path.is_file():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    found: list[str] = []
+    for line in text.splitlines():
+        if not line.startswith(PROPOSAL_MARK):
+            continue
+        body = line[len(PROPOSAL_MARK) :].strip()
+        body = _EXTRA_ITEMS.sub("", body).strip()
+        found.extend(part.strip() for part in _SEGMENT_BREAK.split(body) if part.strip())
+    return found
+
+
+def _scope_body(segment: str) -> str:
+    if _SCOPE_MARK not in segment:
+        return ""
+    rest = segment.split(_SCOPE_MARK, 1)[1].strip()
+    if rest.startswith("- "):
+        rest = rest[2:]
+    return rest
+
+
+def _covers(tokens: list[str], moving: list[str]) -> bool:
+    if not moving:
+        return True
+
+    def walk(index: int, left: list[str]) -> bool:
+        if not left:
+            return True
+        if index >= len(tokens):
+            return False
+        for end in range(index + 1, len(tokens) + 1):
+            piece = " - ".join(tokens[index:end])
+            if piece in left:
+                taken = list(left)
+                taken.remove(piece)
+                if walk(end, taken):
+                    return True
+            elif walk(end, left):
+                return True
+        return False
+
+    return walk(0, list(moving))
+
+
+def _unapproved(body: str, moving: list[str]) -> list[str]:
+    if not moving:
+        return []
+    if not body:
+        return list(moving)
+    tokens = body.split(" - ")
+    spans = {
+        " - ".join(tokens[start:end])
+        for start in range(len(tokens))
+        for end in range(start + 1, len(tokens) + 1)
+    }
+    absent = [line for line in moving if line not in spans]
+    if absent:
+        return absent
+    if _covers(tokens, moving):
+        return []
+    return list(moving)
+
+
+_FIELD_KEYS = (
+    "종류",
+    "작업",
+    "받는 쪽",
+    "보내는 쪽",
+    "신호 근거",
+    "이유",
+    "되돌리는 법",
+    "넓어지는 범위",
+)
+
+
+def _header_fields(segment: str) -> dict[str, str]:
+    head = segment.split(_SCOPE_MARK, 1)[0]
+    found_at: list[tuple[int, str, int]] = []
+    for key in _FIELD_KEYS:
+        token = f"{key}:"
+        at = head.find(token)
+        if at != -1:
+            found_at.append((at, key, at + len(token)))
+    found_at.sort()
+    fields: dict[str, str] = {}
+    for index, (_at, key, value_at) in enumerate(found_at):
+        end = found_at[index + 1][0] if index + 1 < len(found_at) else len(head)
+        fields[key] = head[value_at:end].strip()
+    return fields
+
+
+def _raw_criteria(task: str) -> list[str]:
+    section = criteria_section(task)
+    if section is None:
+        return []
+    found: list[str] = []
+    for line in section.splitlines():
+        body = line[1:] if line.startswith("\ufeff") else line
+        body = body.lstrip(" \t")
+        if body[:1] not in "-*":
+            continue
+        item = body[1:]
+        if item.startswith(" "):
+            item = item[1:]
+        if item.strip() and item.strip() != "(없음)":
+            found.append(item)
+    return found
+
+
+def scope_refusal(root: Path, receiver: str, sender: str, proposal: str, item: str) -> str | None:
+    task_path = root / ".team" / "sessions" / sender / "task.md"
+    if not task_path.is_file():
+        return None
+    moving = _raw_criteria(task_path.read_text(encoding="utf-8"))
+    if not moving:
+        return None
+    if not proposal or not item.isdigit() or int(item) < 1:
+        return "승인된 제안 항목이 없다"
+    segments = _proposal_segments(root, receiver)
+    index = int(item) - 1
+    if index >= len(segments):
+        return "승인된 제안 항목이 없다"
+    segment = segments[index]
+    fields = _header_fields(segment)
+    if (
+        fields.get("종류") != "합치기"
+        or fields.get("받는 쪽") != f"작업 {receiver}"
+        or fields.get("보내는 쪽") != f"작업 {sender}"
+    ):
+        return "승인된 제안 항목이 이 합치기가 아니다"
+    missing = _unapproved(_scope_body(segment), moving)
+    if not missing:
+        return None
+    lines = [f"제안에 없는 줄: {line}" for line in missing]
+    lines.append("더 필요하면 새 제안과 승인이 필요하다")
+    return "\n".join(lines)
+
+
 def apply_merge(root: Path, receiver: str, sender: str) -> None:
     board_path = root / ".team" / "board.md"
     if not board_path.is_file():
@@ -893,6 +1044,9 @@ def run_execute(
     if problems:
         raise SystemExit("\n".join(problems))
     if kind == "합치기":
+        blocked = scope_refusal(root, receiver, sender, proposal, item)
+        if blocked:
+            raise SystemExit(blocked)
         apply_merge(root, receiver, sender)
     elif kind == "버리기":
         apply_discard(root, work, reason, link)

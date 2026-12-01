@@ -81,7 +81,14 @@ class MergeExecuteTest(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / "task.md").write_text(task, encoding="utf-8")
         (folder / "result.md").write_text(result, encoding="utf-8")
-        (folder / "state.md").write_text(f"# 상태 {work_id}\n", encoding="utf-8")
+        state = f"# 상태 {work_id}\n"
+        if work_id == RECEIVER:
+            state = (
+                "# 상태 15\n\n## 결정\n\n"
+                "- 재검토 제안: 종류: 합치기 받는 쪽: 작업 15 보내는 쪽: 작업 12 "
+                "넓어지는 범위: 받는 쪽 작업 15에 옮겨 오는 완료 기준 - 하나 - 둘\n"
+            )
+        (folder / "state.md").write_text(state, encoding="utf-8")
         (folder / "log.md").write_text(f"# 로그\n{LINE}\n", encoding="utf-8")
         return folder
 
@@ -216,7 +223,9 @@ class MergeExecuteTest(unittest.TestCase):
         (self.receiver / "task.md").write_text(task, encoding="utf-8")
         (self.receiver / "state.md").write_text(
             "모드: 기능\n\n# 상태 15\n\n## 지금 상태\n\n시작\n\n"
-            "## 결정\n\n- (아직 없음)\n\n## 다음 할 일\n\n기다린다.\n",
+            "## 결정\n\n- 재검토 제안: 종류: 합치기 받는 쪽: 작업 15 보내는 쪽: 작업 12 "
+            "넓어지는 범위: 받는 쪽 작업 15에 옮겨 오는 완료 기준 - 하나 - 둘\n\n"
+            "## 다음 할 일\n\n기다린다.\n",
             encoding="utf-8",
         )
         git(self.root, "init", "-b", "feature/15")
