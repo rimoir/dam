@@ -385,7 +385,13 @@ def log_has_go(text: str) -> bool:
 _BASELINE = re.compile(r"기준선 ([0-9a-f]{12})\b")
 
 
-def _raw_section(text: str, heading: str) -> str:
+def _heading_text(line: str) -> str:
+    if line.startswith("\ufeff"):
+        line = line[1:]
+    return line.strip()
+
+
+def _raw_section(text: str, heading: str) -> str | None:
     index = 0
     size = len(text)
     start = None
@@ -400,7 +406,7 @@ def _raw_section(text: str, heading: str) -> str:
         elif end < size and text[end] == "\n":
             newline = 1
         if start is None:
-            if line.strip() == heading:
+            if _heading_text(line) == heading:
                 start = end + newline
         elif line.startswith("## "):
             return text[start:index]
@@ -408,11 +414,11 @@ def _raw_section(text: str, heading: str) -> str:
             break
         index = end + newline
     if start is None:
-        return ""
+        return None
     return text[start:]
 
 
-def criteria_section(task: str) -> str:
+def criteria_section(task: str) -> str | None:
     return _raw_section(task, "## 완료 기준")
 
 
@@ -445,10 +451,13 @@ def _latest_baseline(log_text: str) -> str | None:
 
 
 def criteria_scope(task: str, log_text: str) -> str:
+    section = criteria_section(task)
+    if section is None:
+        return "바뀜"
     baseline = _latest_baseline(log_text)
     if baseline is None:
         return "바뀜"
-    if criteria_baseline(criteria_section(task)) == baseline:
+    if criteria_baseline(section) == baseline:
         return "그대로"
     return "바뀜"
 

@@ -645,7 +645,10 @@ def run_go(root: Path, work_id: str, tool: str) -> str:
         raise SystemExit("노트가 없다")
     with task_path.open(encoding="utf-8", newline="") as handle:
         task_text = handle.read()
-    digest = criteria_baseline(criteria_section(task_text))
+    section = criteria_section(task_text)
+    if section is None:
+        raise SystemExit("완료 기준 칸이 없다")
+    digest = criteria_baseline(section)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = f"{stamp} {tool} go 승인 기준선 {digest}"
     text = log_path.read_text(encoding="utf-8")
