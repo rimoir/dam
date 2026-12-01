@@ -149,6 +149,67 @@ class ExecutionApprovalTest(unittest.TestCase):
         self.assertNotIn("받는 쪽", half.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    def test_a_later_complete_line_passes(self) -> None:
+        incomplete = f"{NOW} Codex 재개 승인 시각 {NOW} 제안 3 항목 1"
+        self.write_log("12", incomplete + "\n" + LINE)
+        before = self.snapshot()
+        done = run(
+            self.root,
+            "execute",
+            "버리기",
+            "--work",
+            "12",
+            "--proposal",
+            "3",
+            "--item",
+            "1",
+            "--now",
+            NOW,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("통과", done.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_empty_proposal_or_item_does_not_match_a_blank_field(self) -> None:
+        before_cases = (
+            (
+                f"{NOW} Codex 재개 승인 사람 홍길동 시각 {NOW} 항목 1",
+                ("--proposal", "", "--item", "1"),
+            ),
+            (
+                f"{NOW} Codex 재개 승인 사람 홍길동 시각 {NOW} 제안 3",
+                ("--proposal", "3", "--item", ""),
+            ),
+        )
+        for line, extra in before_cases:
+            self.write_log("12", line)
+            before = self.snapshot()
+            done = run(self.root, "execute", "버리기", "--work", "12", *extra, "--now", NOW)
+            self.assertNotEqual(done.returncode, 0, extra)
+            self.assertIn("12", done.stderr)
+            self.assertEqual(self.snapshot(), before)
+
+    def test_future_time_is_not_called_missing(self) -> None:
+        self.write_log("12", LINE)
+        before = self.snapshot()
+        done = run(
+            self.root,
+            "execute",
+            "버리기",
+            "--work",
+            "12",
+            "--proposal",
+            "3",
+            "--item",
+            "1",
+            "--now",
+            "2026-11-30T00:00:00Z",
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("아직", done.stderr)
+        self.assertNotIn("시각이 없다", done.stderr)
+        self.assertEqual(self.snapshot(), before)
+
 
 if __name__ == "__main__":
     unittest.main()
