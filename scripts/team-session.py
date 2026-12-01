@@ -10,6 +10,7 @@ import argparse
 import fcntl
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -59,6 +60,7 @@ from session_context import (  # noqa: E402
     render_verify_start,
     render_recorded_result,
     criteria_baseline,
+    criteria_change_lines,
     criteria_scope,
     criteria_section,
     plan_unit_change,
@@ -679,13 +681,15 @@ def _previous_task(root: Path, work_id: str) -> str | None:
             ["git", "-C", str(root), "show", f"HEAD:.team/sessions/{work_id}/task.md"],
             check=False,
             capture_output=True,
-            text=True,
         )
     except OSError:
         return None
     if done.returncode != 0:
         return None
-    return done.stdout
+    try:
+        return done.stdout.decode("utf-8")
+    except UnicodeError:
+        return None
 
 
 def _add_decision_line(state: str, line: str) -> str:
@@ -723,6 +727,37 @@ def _add_decision_line(state: str, line: str) -> str:
     return text
 
 
+def _go_command(work_id: str, tool: str) -> str:
+    parts = ["python3", "scripts/team-session.py", "go", work_id, "--tool", tool]
+    return " ".join(shlex.quote(part) for part in parts)
+
+
+def _criteria_refusal(root: Path, work_id: str, task_text: str, log_text: str) -> str:
+    tool = _go_tool(log_text) or "Codex"
+    command = _go_command(work_id, tool)
+    if criteria_section(task_text) is None:
+        return "\n".join(
+            [
+                "완료 기준 칸이 없다. HR P 승인이 필요하다.",
+                "## 완료 기준 칸을 먼저 적은 뒤 이 명령을 실행하면 승인 기록 줄이 새 기준선이 된다.",
+                command,
+            ]
+        )
+    lines = ["완료 기준이 달라 재계획을 진행하지 않았다"]
+    changed = criteria_change_lines(_previous_task(root, work_id), task_text, log_text)
+    if changed is None:
+        lines.append("완료 기준이 기준선과 다르다")
+    else:
+        removed, added = changed
+        lines.extend(f"빠진 줄: {line}" for line in removed)
+        lines.extend(f"더한 줄: {line}" for line in added)
+        if not removed and not added:
+            lines.append("완료 기준 바이트가 기준선과 다르다")
+    lines.append("HR P 승인이 필요하다. 이 명령을 실행하면 승인 기록 줄이 새 기준선이 된다.")
+    lines.append(command)
+    return "\n".join(lines)
+
+
 def run_replan(root: Path, work_id: str, reason: str) -> str:
     if not valid_work_id(work_id):
         raise SystemExit("작업ID가 아니다")
@@ -743,7 +778,7 @@ def run_replan(root: Path, work_id: str, reason: str) -> str:
         task_text = handle.read()
     log_text = log_path.read_text(encoding="utf-8")
     if criteria_scope(task_text, log_text) != "그대로":
-        raise SystemExit("완료 기준이 달라 재계획을 진행하지 않았다")
+        raise SystemExit(_criteria_refusal(root, work_id, task_text, log_text))
     previous = _previous_task(root, work_id)
     if previous is None:
         raise SystemExit("이전 계획을 읽지 못했다")
