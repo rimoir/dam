@@ -736,7 +736,7 @@ def _fill_result(text: str, sentence: str) -> str:
     return head + sentence + "\n" + tail
 
 
-def _status_replaced(text: str, work_id: str, status: str) -> tuple[str, str]:
+def _status_replaced(text: str, work_id: str, status: str, who: str) -> tuple[str, str]:
     prefix = f"- {work_id}:"
     previous = None
     out: list[str] = []
@@ -746,12 +746,12 @@ def _status_replaced(text: str, work_id: str, status: str) -> tuple[str, str]:
         if bare.startswith(prefix):
             match = _STATUS_ONLY.fullmatch(bare)
             if match is None or not match.group(1).startswith(prefix):
-                raise SystemExit("보내는 쪽 현황판 줄을 상태만 바꿀 수 없다")
+                raise SystemExit(f"{who} 현황판 줄을 상태만 바꿀 수 없다")
             previous = match.group(2)
             bare = f"{match.group(1)}{status}{match.group(3)}"
         out.append(bare + ending)
     if previous is None:
-        raise SystemExit("보내는 쪽 현황판 줄이 없다")
+        raise SystemExit(f"{who} 현황판 줄이 없다")
     return "".join(out), previous
 
 
@@ -773,7 +773,7 @@ def apply_merge(root: Path, receiver: str, sender: str) -> None:
         raise SystemExit("보내는 쪽 task.md가 없다")
     with board_path.open("r+", encoding="utf-8", newline="") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        updated, previous = _status_replaced(handle.read(), sender, f"합침({receiver})")
+        updated, previous = _status_replaced(handle.read(), sender, f"합침({receiver})", "보내는 쪽")
         sender_task = sender_task_path.read_text(encoding="utf-8")
         receiver_task = receiver_task_path.read_text(encoding="utf-8")
         moved = [f"- (작업 {sender}에서) {item}" for item in _criteria_items(sender_task)]
@@ -825,7 +825,7 @@ def apply_discard(root: Path, work_id: str, reason: str, link: str) -> None:
     result_path = root / ".team" / "sessions" / work_id / "result.md"
     with board_path.open("r+", encoding="utf-8", newline="") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        updated, previous = _status_replaced(handle.read(), work_id, "버림")
+        updated, previous = _status_replaced(handle.read(), work_id, "버림", "대상")
         sentence = "\n".join(
             (
                 f"이유: {redact(reason.strip())}",
