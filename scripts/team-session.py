@@ -764,45 +764,83 @@ _SCOPE_MARK = "옮겨 오는 완료 기준"
 _EXTRA_ITEMS = re.compile(r" 외 [0-9]+건$")
 
 
-def _proposal_segments(root: Path) -> list[str]:
-    sessions = root / ".team" / "sessions"
-    if not sessions.is_dir():
+_SEGMENT_BREAK = re.compile(r"; (?=종류:|신호 근거 새 요청)")
+
+
+def _proposal_segments(root: Path, receiver: str) -> list[str]:
+    path = root / ".team" / "sessions" / receiver / "state.md"
+    if not path.is_file():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
         return []
     found: list[str] = []
-    for path in sorted(sessions.glob("*/state.md")):
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
+    for line in text.splitlines():
+        if not line.startswith(PROPOSAL_MARK):
             continue
-        for line in text.splitlines():
-            if not line.startswith(PROPOSAL_MARK):
-                continue
-            body = line[len(PROPOSAL_MARK) :].strip()
-            body = _EXTRA_ITEMS.sub("", body).strip()
-            found.extend(part.strip() for part in body.split("; ") if part.strip())
+        body = line[len(PROPOSAL_MARK) :].strip()
+        body = _EXTRA_ITEMS.sub("", body).strip()
+        found.extend(part.strip() for part in _SEGMENT_BREAK.split(body) if part.strip())
     return found
 
 
-def _widening_items(segment: str) -> tuple[str, ...]:
+def _scope_body(segment: str) -> str:
     if _SCOPE_MARK not in segment:
-        return ()
-    rest = segment.split(_SCOPE_MARK, 1)[1]
-    if "\n" in rest:
-        items: list[str] = []
-        for line in rest.splitlines():
-            text = line.strip()
-            if text[:1] not in "-*":
-                continue
-            item = text[1:].strip()
-            if item:
-                items.append(item)
-        return tuple(items)
-    rest = rest.strip()
+        return ""
+    rest = segment.split(_SCOPE_MARK, 1)[1].strip()
     if rest.startswith("- "):
         rest = rest[2:]
-    if not rest:
-        return ()
-    return tuple(part.strip() for part in rest.split(" - ") if part.strip())
+    return rest
+
+
+def _covers(tokens: list[str], moving: list[str]) -> bool:
+    if not moving:
+        return True
+
+    def walk(index: int, left: list[str]) -> bool:
+        if not left:
+            return True
+        if index >= len(tokens):
+            return False
+        for end in range(index + 1, len(tokens) + 1):
+            piece = " - ".join(tokens[index:end])
+            if piece in left:
+                taken = list(left)
+                taken.remove(piece)
+                if walk(end, taken):
+                    return True
+            elif walk(end, left):
+                return True
+        return False
+
+    return walk(0, list(moving))
+
+
+def _unapproved(body: str, moving: list[str]) -> list[str]:
+    if not moving:
+        return []
+    if not body:
+        return list(moving)
+    tokens = body.split(" - ")
+    spans = {
+        " - ".join(tokens[start:end])
+        for start in range(len(tokens))
+        for end in range(start + 1, len(tokens) + 1)
+    }
+    absent = [line for line in moving if line not in spans]
+    if absent:
+        return absent
+    if _covers(tokens, moving):
+        return []
+    return list(moving)
+
+
+def _has_work(segment: str, label: str, work_id: str) -> bool:
+    return (
+        re.search(rf"{re.escape(label)}: 작업 {re.escape(work_id)}(?!\S)", segment)
+        is not None
+    )
 
 
 def _raw_criteria(task: str) -> list[str]:
@@ -823,28 +861,27 @@ def _raw_criteria(task: str) -> list[str]:
     return found
 
 
-def scope_refusal(root: Path, receiver: str, sender: str, item: str) -> str | None:
+def scope_refusal(root: Path, receiver: str, sender: str, proposal: str, item: str) -> str | None:
     task_path = root / ".team" / "sessions" / sender / "task.md"
     if not task_path.is_file():
         return None
     moving = _raw_criteria(task_path.read_text(encoding="utf-8"))
     if not moving:
         return None
-    if not item.isdigit() or int(item) < 1:
+    if not proposal or not item.isdigit() or int(item) < 1:
         return "승인된 제안 항목이 없다"
-    segments = _proposal_segments(root)
+    segments = _proposal_segments(root, receiver)
     index = int(item) - 1
     if index >= len(segments):
         return "승인된 제안 항목이 없다"
     segment = segments[index]
     if (
-        "종류: 합치기" not in segment
-        or f"받는 쪽: 작업 {receiver}" not in segment
-        or f"보내는 쪽: 작업 {sender}" not in segment
+        re.search(r"종류: 합치기(?!\S)", segment) is None
+        or not _has_work(segment, "받는 쪽", receiver)
+        or not _has_work(segment, "보내는 쪽", sender)
     ):
         return "승인된 제안 항목이 이 합치기가 아니다"
-    allowed = set(_widening_items(segment))
-    missing = [line for line in moving if line not in allowed]
+    missing = _unapproved(_scope_body(segment), moving)
     if not missing:
         return None
     lines = [f"제안에 없는 줄: {line}" for line in missing]
@@ -985,7 +1022,7 @@ def run_execute(
     if problems:
         raise SystemExit("\n".join(problems))
     if kind == "합치기":
-        blocked = scope_refusal(root, receiver, sender, item)
+        blocked = scope_refusal(root, receiver, sender, proposal, item)
         if blocked:
             raise SystemExit(blocked)
         apply_merge(root, receiver, sender)
