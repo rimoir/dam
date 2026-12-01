@@ -49,7 +49,7 @@ from worker_merge import (  # noqa: E402
     parse_created,
 )
 from verify_session import open_verify_session  # noqa: E402
-from review_candidates import OpenWork, proposal_segments  # noqa: E402
+from review_candidates import OpenWork, proposal_from_root, proposal_segments  # noqa: E402
 from session_context import (  # noqa: E402
     INJECT_LIMIT,
     STATE_LIMIT,
@@ -760,6 +760,20 @@ def _criteria_refusal(root: Path, work_id: str, task_text: str, log_text: str) -
     return "\n".join(lines)
 
 
+def proposal_replan_reason(root: Path, work_id: str) -> str | None:
+    text = proposal_from_root(root, datetime.now(timezone.utc))
+    marker = f"작업: 작업 {work_id}"
+    for block in text.split("\n\n"):
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if "종류: 재계획" not in lines or marker not in lines:
+            continue
+        for line in lines:
+            if line.startswith("이유:"):
+                return line.split(":", 1)[1].strip()
+        return ""
+    return None
+
+
 def run_replan(root: Path, work_id: str, reason: str) -> str:
     if not valid_work_id(work_id):
         raise SystemExit("작업ID가 아니다")
@@ -907,7 +921,8 @@ def main(argv: list[str] | None = None) -> int:
     go.add_argument("--tool", required=True)
     replan = sub.add_parser("replan", help="완료 기준이 그대로인 계획 단위 변경을 이유와 함께 진행한다.")
     replan.add_argument("work_id")
-    replan.add_argument("--reason", required=True)
+    replan.add_argument("--reason", default="")
+    replan.add_argument("--proposal", action="store_true")
     review = sub.add_parser("review", help="새 요청을 알리고 제안 한 줄을 결정 칸에 올린다.")
     review.add_argument("work_id")
     review.add_argument("--request", default="")
@@ -1070,7 +1085,15 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "go":
             sys.stdout.write(run_go(root, args.work_id, args.tool))
         elif args.command == "replan":
-            sys.stdout.write(run_replan(root, args.work_id, args.reason))
+            if args.proposal and args.reason.strip():
+                raise SystemExit("이유는 제안과 같이 적지 않는다")
+            reason = args.reason
+            if args.proposal:
+                found = proposal_replan_reason(root, args.work_id)
+                if found is None:
+                    raise SystemExit("재계획 항목이 없다")
+                reason = found
+            sys.stdout.write(run_replan(root, args.work_id, reason))
         elif args.command == "review":
             sys.stdout.write(run_review(root, args.work_id, args.request))
         elif args.command == "resume":
