@@ -85,6 +85,42 @@ class CriteriaScopeTest(unittest.TestCase):
             self.assertEqual(criteria_scope(crlf, recorded), "그대로")
             self.assertEqual(criteria_scope(TASK, recorded), "바뀜")
 
+    def test_bom_does_not_hide_a_criteria_edit(self) -> None:
+        from session_context import criteria_scope
+
+        bom = "\ufeff" + TASK
+        edited = "\ufeff" + TASK.replace("하나", "한개")
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / ".team" / "sessions" / "123"
+            folder.mkdir(parents=True)
+            (folder / "task.md").write_bytes(bom.encode("utf-8"))
+            (folder / "log.md").write_text("# 로그 123\n", encoding="utf-8")
+            done = run(root, "go", "123", "--tool", "Codex")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            recorded = (folder / "log.md").read_text(encoding="utf-8")
+            self.assertEqual(criteria_scope(bom, recorded), "그대로")
+            self.assertEqual(criteria_scope(edited, recorded), "바뀜")
+
+    def test_missing_section_is_not_stored_as_an_empty_baseline(self) -> None:
+        from session_context import criteria_baseline, criteria_scope
+
+        bare = "# 작업\n\n본문만\n"
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / ".team" / "sessions" / "123"
+            folder.mkdir(parents=True)
+            (folder / "task.md").write_text(bare, encoding="utf-8")
+            (folder / "log.md").write_text("# 로그 123\n", encoding="utf-8")
+            done = run(root, "go", "123", "--tool", "Codex")
+            self.assertNotEqual(done.returncode, 0)
+            recorded = (folder / "log.md").read_text(encoding="utf-8")
+            self.assertNotIn("기준선", recorded)
+        empty_hash = criteria_baseline("")
+        log = f"2026-11-26T00:00:00Z Codex go 승인 기준선 {empty_hash}\n"
+        self.assertEqual(criteria_scope(bare, log), "바뀜")
+        self.assertEqual(criteria_scope(bare.replace("본문만", "다른 본문"), log), "바뀜")
+
 
 if __name__ == "__main__":
     unittest.main()
