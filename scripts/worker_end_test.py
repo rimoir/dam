@@ -142,7 +142,7 @@ class WorkerEndTest(unittest.TestCase):
             self.assertEqual(log.count("종료 판정 실패"), 2)
             from review_candidates import signals_from_root
 
-            signals = signals_from_root(root, datetime.now(timezone.utc))
+            signals = signals_from_root(root, NOW)
             self.assertEqual(signals.failed, ("9",))
         self.assertEqual(signals.stalled, ())
         self.assertEqual(signals.overlaps, ())
