@@ -17,7 +17,7 @@ def task(path: str, *criteria: str) -> str:
 
 
 def stall_log() -> str:
-    stamp = (NOW - timedelta(hours=24, seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = (NOW - timedelta(hours=72)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return f"{stamp} Codex 시작 그대로\n"
 
 
@@ -48,7 +48,7 @@ class ProposalBundleTest(unittest.TestCase):
         self.assertIn("종류: 버리기", text)
         self.assertIn("종류: 재계획", text)
         self.assertIn("신호 근거: 파일 겹침", text)
-        self.assertIn("신호 근거: 24시간 정체", text)
+        self.assertIn("신호 근거: 72시간 정체", text)
         self.assertIn("신호 근거: 실패 2회", text)
         self.assertIn("이유:", text)
         self.assertIn(f"되돌리는 법: {UNDO}", text)

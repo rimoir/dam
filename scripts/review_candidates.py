@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,8 +11,10 @@ from pathlib import Path
 from orchestrator import is_failure_end, last_log_stamp, paths_overlap
 from session_context import open_board_lines, read_plan_units
 
-STALL_HOURS = 24
+STALL_HOURS = 72
 FAIL_COUNT = 2
+OVERLAP_MIN = 1
+_PARENT_EPIC = re.compile(r"(?i)(?<!\w)Part\s+of\s+#([0-9]+)")
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,23 @@ def _parsed_stamp(text: str) -> datetime | None:
         return None
 
 
+def _parent_epic(task: str) -> str | None:
+    found = _PARENT_EPIC.search(task)
+    if found is None:
+        return None
+    return found.group(1)
+
+
+def _same_parent(left: str, right: str) -> bool:
+    one = _parent_epic(left)
+    other = _parent_epic(right)
+    return one is not None and one == other
+
+
+def _shared_paths(left: tuple[str, ...], right: tuple[str, ...]) -> int:
+    return sum(1 for one in left for other in right if paths_overlap(one, other))
+
+
 def find_signals(works: tuple[OpenWork, ...] | list[OpenWork], now: datetime) -> Signals:
     ordered = tuple(sorted(works, key=lambda item: item.work_id))
     limit = timedelta(hours=STALL_HOURS)
@@ -53,7 +73,7 @@ def find_signals(works: tuple[OpenWork, ...] | list[OpenWork], now: datetime) ->
         seen = _parsed_stamp(work.log)
         if seen is None:
             continue
-        if now - seen > limit:
+        if now - seen >= limit:
             stalled.append(work.work_id)
     failed = [
         work.work_id
@@ -64,8 +84,10 @@ def find_signals(works: tuple[OpenWork, ...] | list[OpenWork], now: datetime) ->
     for index, left in enumerate(ordered):
         left_files = _files(left.task)
         for right in ordered[index + 1 :]:
+            if _same_parent(left.task, right.task):
+                continue
             right_files = _files(right.task)
-            if any(paths_overlap(one, other) for one in left_files for other in right_files):
+            if _shared_paths(left_files, right_files) >= OVERLAP_MIN:
                 overlaps.append(tuple(sorted((left.work_id, right.work_id))))
     overlaps.sort()
     return Signals(tuple(stalled), tuple(overlaps), tuple(failed))
@@ -146,8 +168,8 @@ def proposal_text(works: tuple[OpenWork, ...] | list[OpenWork], now: datetime) -
         lines = [
             "종류: 버리기",
             f"작업: 작업 {work_id}",
-            "신호 근거: 24시간 정체",
-            "이유: 로그가 24시간 넘게 그대로다",
+            f"신호 근거: {STALL_HOURS}시간 정체",
+            f"이유: 로그가 {STALL_HOURS}시간 넘게 그대로다",
             f"되돌리는 법: {UNDO}",
         ]
         items.append((_item_key((work_id,), 1), "\n".join(lines)))
