@@ -361,6 +361,21 @@ class UndoExecuteTest(unittest.TestCase):
         self.assertNotIn(b"\n", board.replace(b"\r\n", b""))
         self.assertIn("- 12: 상태 진행,".encode(), board)
 
+    def test_crlf_log_keeps_existing_lines_and_appends_one(self) -> None:
+        discarded = self.discard()
+        self.assertEqual(discarded.returncode, 0, discarded.stderr)
+        log_path = self.root / ".team" / "sessions" / "12" / "log.md"
+        original = b"\xef\xbb\xbf" + log_path.read_bytes().replace(b"\n", b"\r\n")
+        log_path.write_bytes(original)
+        revived = self.undo()
+        self.assertEqual(revived.returncode, 0, revived.stderr)
+        raw = log_path.read_bytes()
+        self.assertTrue(raw.startswith(original))
+        self.assertIn(b"\r\n", raw)
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        self.assertEqual(raw.count("되살림".encode()), 1)
+        self.assertTrue(raw.endswith("되살림 작업 12\r\n".encode()))
+
 
 if __name__ == "__main__":
     unittest.main()
