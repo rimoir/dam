@@ -653,6 +653,159 @@ def _gap_text(gaps: tuple[str, ...]) -> str:
     return ", ".join(parts)
 
 
+_STATUS_ONLY = re.compile(
+    r"^(- \S+: 상태 )([^,\n]+)(, 담당 [^,\n]+, 막힘 [^,\n]+.*)$"
+)
+
+
+def _criteria_items(task: str) -> list[str]:
+    section = criteria_section(task)
+    if section is None:
+        return []
+    found: list[str] = []
+    for line in section.splitlines():
+        text = line.strip()
+        if text[:1] not in "-*":
+            continue
+        item = text[1:].strip()
+        if item and item != "(없음)":
+            found.append(item)
+    return found
+
+
+def _heading_line(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("\ufeff"):
+        text = text[1:].strip()
+    return text
+
+
+def _insert_before_heading(text: str, heading: str, addition: str) -> str:
+    parts = text.splitlines(keepends=True)
+    start = None
+    end = len(parts)
+    for index, raw in enumerate(parts):
+        if _heading_line(raw) == heading:
+            start = index + 1
+            break
+    if start is None:
+        gap = "" if not text or text.endswith("\n") else "\n"
+        extra = "" if not text or text.endswith("\n\n") else "\n"
+        return f"{text}{gap}{extra}{heading}\n\n{addition}"
+    for index in range(start, len(parts)):
+        if parts[index].startswith("## "):
+            end = index
+            break
+    insert_at = end
+    if insert_at > start and parts[insert_at - 1].strip() == "":
+        insert_at -= 1
+    head = "".join(parts[:insert_at])
+    if head and not head.endswith("\n"):
+        head += "\n"
+    tail = "".join(parts[insert_at:])
+    return head + addition + tail
+
+
+def _fill_result(text: str, sentence: str) -> str:
+    parts = text.splitlines(keepends=True)
+    start = None
+    for index, raw in enumerate(parts):
+        if raw.strip() == "## 결과":
+            start = index + 1
+            break
+    if start is None:
+        return _insert_before_heading(text, "## 결과", sentence + "\n")
+    end = len(parts)
+    for index in range(start, len(parts)):
+        if parts[index].startswith("## "):
+            end = index
+            break
+    body = list(parts[start:end])
+    for index, raw in enumerate(body):
+        if raw.strip() == "(아직 없음)":
+            ending = "\r\n" if raw.endswith("\r\n") else "\n"
+            body[index] = sentence + ending
+            return "".join(parts[:start] + body + parts[end:])
+    insert_at = len(body)
+    if insert_at and body[-1].strip() == "":
+        insert_at -= 1
+    head = "".join(parts[:start] + body[:insert_at])
+    if head and not head.endswith("\n"):
+        head += "\n"
+    tail = "".join(body[insert_at:] + parts[end:])
+    return head + sentence + "\n" + tail
+
+
+def _status_replaced(text: str, work_id: str, status: str) -> tuple[str, str]:
+    prefix = f"- {work_id}:"
+    previous = None
+    out: list[str] = []
+    for raw in text.splitlines(keepends=True):
+        bare = raw.rstrip("\r\n")
+        ending = raw[len(bare) :]
+        if bare.startswith(prefix):
+            match = _STATUS_ONLY.fullmatch(bare)
+            if match is None or not match.group(1).startswith(prefix):
+                raise SystemExit("보내는 쪽 현황판 줄을 상태만 바꿀 수 없다")
+            previous = match.group(2)
+            bare = f"{match.group(1)}{status}{match.group(3)}"
+        out.append(bare + ending)
+    if previous is None:
+        raise SystemExit("보내는 쪽 현황판 줄이 없다")
+    return "".join(out), previous
+
+
+def _write_note(path: Path, text: str) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+
+
+def apply_merge(root: Path, receiver: str, sender: str) -> None:
+    board_path = root / ".team" / "board.md"
+    if not board_path.is_file():
+        raise SystemExit("보내는 쪽 현황판 줄이 없다")
+    receiver_task_path = root / ".team" / "sessions" / receiver / "task.md"
+    sender_task_path = root / ".team" / "sessions" / sender / "task.md"
+    sender_result_path = root / ".team" / "sessions" / sender / "result.md"
+    if not receiver_task_path.is_file():
+        raise SystemExit("받는 쪽 task.md가 없다")
+    if not sender_task_path.is_file():
+        raise SystemExit("보내는 쪽 task.md가 없다")
+    with board_path.open("r+", encoding="utf-8", newline="") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        updated, previous = _status_replaced(handle.read(), sender, f"합침({receiver})")
+        sender_task = sender_task_path.read_text(encoding="utf-8")
+        receiver_task = receiver_task_path.read_text(encoding="utf-8")
+        moved = [f"- (작업 {sender}에서) {item}" for item in _criteria_items(sender_task)]
+        new_task = receiver_task
+        if moved:
+            new_task = _insert_before_heading(
+                receiver_task,
+                "## 완료 기준",
+                "".join(f"{line}\n" for line in moved),
+            )
+        sentence = (
+            f"이유: 승인된 합치기로 받는 쪽 작업 {receiver}에 완료 기준을 옮겼다. "
+            f"원래 상태: {previous}. "
+            f"되돌리기: 현황판 상태 칸을 {previous}로 되돌리고, "
+            f"받는 쪽 작업 {receiver}의 task.md 완료 기준에서 "
+            f"`- (작업 {sender}에서)`로 시작하는 줄을 지운다."
+        )
+        if sender_result_path.is_file():
+            result_text = sender_result_path.read_text(encoding="utf-8")
+        else:
+            result_text = (
+                f"# 결과 {sender}\n\n## 결과\n\n(아직 없음)\n\n## 교훈 후보\n\n- (아직 없음)\n"
+            )
+        new_result = _fill_result(result_text, sentence)
+        if new_task != receiver_task:
+            _write_note(receiver_task_path, new_task)
+        _write_note(sender_result_path, new_result)
+        handle.seek(0)
+        handle.write(updated)
+        handle.truncate()
+
+
 def run_execute(
     root: Path,
     kind: str,
@@ -676,12 +829,6 @@ def run_execute(
         raise SystemExit("종류가 아니다")
     problems: list[str] = []
     for label, work_id in sides:
-        blocked = worker_block(root, work_id)
-        if blocked:
-            problems.append(f"{label} {blocked}")
-    if problems:
-        raise SystemExit("\n".join(problems))
-    for label, work_id in sides:
         path = root / ".team" / "sessions" / work_id / "log.md"
         if not path.is_file():
             problems.append(f"{label} {work_id} 로그가 없다")
@@ -691,6 +838,14 @@ def run_execute(
             problems.append(f"{label} {work_id} 로그에 {_gap_text(gaps)}")
     if problems:
         raise SystemExit("\n".join(problems))
+    for label, work_id in sides:
+        blocked = worker_block(root, work_id)
+        if blocked:
+            problems.append(f"{label} {blocked}")
+    if problems:
+        raise SystemExit("\n".join(problems))
+    if kind == "합치기":
+        apply_merge(root, receiver, sender)
     return "통과\n"
 
 
@@ -969,7 +1124,7 @@ def main(argv: list[str] | None = None) -> int:
     readonly.add_argument("--command", dest="verify_command", default="")
     plan = sub.add_parser("plan-check", help="기능 계획의 네 칸을 읽기만 한다.")
     plan.add_argument("work_id")
-    execute = sub.add_parser("execute", help="승인 기록이 있을 때만 합치기나 버리기 확인을 통과한다.")
+    execute = sub.add_parser("execute", help="승인 기록과 워커 확인 뒤에 합치기를 실행한다.")
     execute.add_argument("kind", choices=("합치기", "버리기"))
     execute.add_argument("--receiver", default="")
     execute.add_argument("--sender", default="")
