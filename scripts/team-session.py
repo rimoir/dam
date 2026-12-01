@@ -755,18 +755,32 @@ def _status_replaced(text: str, work_id: str, status: str, who: str) -> tuple[st
     return "".join(out), previous
 
 
-_ISSUE_LINE = re.compile(r"^https://github\.com/[^/\s]+/[^/\s]+/issues/[0-9]+$")
+_ISSUE_URL = re.compile(
+    r"https://github\.com/([^/\s]+)/([^/\s]+)/issues/([0-9]+)(?:[?#][^\s]*)?"
+)
+
+
+def _issue_urls(task: str) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for match in _ISSUE_URL.finditer(task):
+        url = f"https://github.com/{match.group(1)}/{match.group(2)}/issues/{match.group(3)}"
+        if url in seen:
+            continue
+        seen.add(url)
+        found.append((url, match.group(3)))
+    return found
 
 
 def _receiver_issue_link(task: str, receiver: str) -> str:
-    for raw in task.splitlines():
-        line = raw.strip()
-        if line.startswith("\ufeff"):
-            line = line[1:].strip()
-        if _ISSUE_LINE.fullmatch(line):
-            return line
+    urls = _issue_urls(task)
     if receiver.isdigit():
+        for url, number in urls:
+            if number == receiver:
+                return url
         return f"https://github.com/rimoir/dam/issues/{receiver}"
+    if urls:
+        return urls[0][0]
     return f"받는 쪽 작업 {receiver}"
 
 
