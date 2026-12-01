@@ -54,6 +54,7 @@ from session_context import (  # noqa: E402
     INJECT_LIMIT,
     STATE_LIMIT,
     current_branch,
+    approval_gaps,
     limit_errors,
     open_board_lines,
     render_start_context,
@@ -641,6 +642,41 @@ def _fit_proposal(state: str, segments: tuple[str, ...], board_len: int) -> tupl
     return None, reason
 
 
+def run_execute(
+    root: Path,
+    kind: str,
+    *,
+    receiver: str,
+    sender: str,
+    work: str,
+    proposal: str,
+    item: str,
+    now: datetime,
+) -> str:
+    if kind == "합치기":
+        sides = (("받는 쪽", receiver), ("보내는 쪽", sender))
+        if not receiver or not sender:
+            raise SystemExit("받는 쪽이나 보내는 쪽이 없다")
+    elif kind == "버리기":
+        sides = (("대상", work),)
+        if not work:
+            raise SystemExit("대상이 없다")
+    else:
+        raise SystemExit("종류가 아니다")
+    problems: list[str] = []
+    for label, work_id in sides:
+        path = root / ".team" / "sessions" / work_id / "log.md"
+        if not path.is_file():
+            problems.append(f"{label} {work_id} 로그가 없다")
+            continue
+        gaps = approval_gaps(path.read_text(encoding="utf-8"), proposal, item, now)
+        if gaps:
+            problems.append(f"{label} {work_id} 로그에 {', '.join(gaps)}이 없다")
+    if problems:
+        raise SystemExit("\n".join(problems))
+    return "통과\n"
+
+
 def run_go(root: Path, work_id: str, tool: str) -> str:
     if tool not in ("Codex", "Claude Code"):
         raise SystemExit("도구가 아니다")
@@ -916,6 +952,14 @@ def main(argv: list[str] | None = None) -> int:
     readonly.add_argument("--command", dest="verify_command", default="")
     plan = sub.add_parser("plan-check", help="기능 계획의 네 칸을 읽기만 한다.")
     plan.add_argument("work_id")
+    execute = sub.add_parser("execute", help="승인 기록이 있을 때만 합치기나 버리기 확인을 통과한다.")
+    execute.add_argument("kind", choices=("합치기", "버리기"))
+    execute.add_argument("--receiver", default="")
+    execute.add_argument("--sender", default="")
+    execute.add_argument("--work", default="")
+    execute.add_argument("--proposal", required=True)
+    execute.add_argument("--item", required=True)
+    execute.add_argument("--now", required=True)
     go = sub.add_parser("go", help="HR P 승인 기록 줄에 완료 기준 기준선을 남긴다.")
     go.add_argument("work_id")
     go.add_argument("--tool", required=True)
@@ -1082,6 +1126,23 @@ def main(argv: list[str] | None = None) -> int:
             if errors:
                 print("\n".join(errors), file=sys.stderr)
                 return 1
+        elif args.command == "execute":
+            try:
+                moment = datetime.strptime(args.now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            except ValueError as exc:
+                raise SystemExit("시각이 아니다") from exc
+            sys.stdout.write(
+                run_execute(
+                    root,
+                    args.kind,
+                    receiver=args.receiver,
+                    sender=args.sender,
+                    work=args.work,
+                    proposal=args.proposal,
+                    item=args.item,
+                    now=moment,
+                )
+            )
         elif args.command == "go":
             sys.stdout.write(run_go(root, args.work_id, args.tool))
         elif args.command == "replan":
