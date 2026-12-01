@@ -63,6 +63,28 @@ class CriteriaScopeTest(unittest.TestCase):
             self.assertEqual(criteria_scope(TASK, log), "그대로")
             self.assertEqual(criteria_scope(TASK.replace("하나", "한개"), log), "바뀜")
 
+    def test_crlf_line_endings_are_a_change(self) -> None:
+        from session_context import criteria_baseline, criteria_scope, criteria_section
+
+        crlf = TASK.replace("\n", "\r\n")
+        self.assertIn("\r\n", criteria_section(crlf))
+        base = criteria_baseline(criteria_section(TASK))
+        log = f"2026-11-26T00:00:00Z Codex go 승인 기준선 {base}\n"
+        self.assertEqual(criteria_scope(crlf, log), "바뀜")
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            folder = root / ".team" / "sessions" / "123"
+            folder.mkdir(parents=True)
+            (folder / "task.md").write_bytes(crlf.encode("utf-8"))
+            (folder / "log.md").write_text("# 로그 123\n", encoding="utf-8")
+            done = run(root, "go", "123", "--tool", "Codex")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            recorded = (folder / "log.md").read_text(encoding="utf-8")
+            expect = criteria_baseline(criteria_section(crlf))
+            self.assertIn(expect, recorded)
+            self.assertEqual(criteria_scope(crlf, recorded), "그대로")
+            self.assertEqual(criteria_scope(TASK, recorded), "바뀜")
+
 
 if __name__ == "__main__":
     unittest.main()
