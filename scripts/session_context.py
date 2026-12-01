@@ -378,6 +378,39 @@ def read_plan_units(text: str) -> tuple[tuple[str, str, str, str], ...]:
     return tuple(found)
 
 
+def plan_unit_change(
+    before: tuple[tuple[str, str, str, str], ...],
+    after: tuple[tuple[str, str, str, str], ...],
+) -> str:
+    before_names = [item[0] for item in before]
+    after_names = [item[0] for item in after]
+    before_known = set(before_names)
+    after_known = set(after_names)
+    added = [name for name in after_names if name not in before_known]
+    removed = [name for name in before_names if name not in after_known]
+    before_files: dict[str, str] = {}
+    for name, _dep, files, _check in before:
+        before_files.setdefault(name, files)
+    changed_files: list[str] = []
+    seen: set[str] = set()
+    for name, _dep, files, _check in after:
+        if name in before_files and before_files[name] != files and name not in seen:
+            changed_files.append(name)
+            seen.add(name)
+    shared_before = [name for name in before_names if name in after_known]
+    shared_after = [name for name in after_names if name in before_known]
+    parts: list[str] = []
+    if added:
+        parts.append("추가 " + ",".join(added))
+    if removed:
+        parts.append("빼기 " + ",".join(removed))
+    if shared_before != shared_after:
+        parts.append("순서 " + ",".join(after_names))
+    if changed_files:
+        parts.append("파일 " + ",".join(changed_files))
+    return " ".join(parts)
+
+
 def log_has_go(text: str) -> bool:
     return _has_go(text)
 

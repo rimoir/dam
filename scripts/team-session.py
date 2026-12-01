@@ -58,7 +58,10 @@ from session_context import (  # noqa: E402
     render_verify_start,
     render_recorded_result,
     criteria_baseline,
+    criteria_scope,
     criteria_section,
+    plan_unit_change,
+    read_plan_units,
     rotate_log,
     verification_log_line,
     verify_start_or_none,
@@ -658,6 +661,117 @@ def run_go(root: Path, work_id: str, tool: str) -> str:
     return line + "\n"
 
 
+def _go_tool(log_text: str) -> str | None:
+    tool = None
+    for line in log_text.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[1] == "Claude" and parts[2] == "Code" and parts[3] == "go":
+            tool = "Claude Code"
+        elif len(parts) >= 3 and parts[1] == "Codex" and parts[2] == "go":
+            tool = "Codex"
+    return tool
+
+
+def _previous_task(root: Path, work_id: str) -> str | None:
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "show", f"HEAD:.team/sessions/{work_id}/task.md"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return None
+    if done.returncode != 0:
+        return None
+    return done.stdout
+
+
+def _add_decision_line(state: str, line: str) -> str:
+    if line in state.splitlines():
+        return state
+    lines = state.splitlines()
+    start = None
+    for index, raw in enumerate(lines):
+        if raw.strip() == "## 결정":
+            start = index
+            break
+    if start is None:
+        raise SystemExit("결정 칸이 없다")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if lines[index].startswith("## "):
+            end = index
+            break
+    out: list[str] = []
+    replaced = False
+    for index, raw in enumerate(lines):
+        if start < index < end and raw.strip() == "- (아직 없음)" and not replaced:
+            out.append(line)
+            replaced = True
+            continue
+        out.append(raw)
+    if not replaced:
+        insert_at = start + 1
+        if insert_at < len(out) and out[insert_at] == "":
+            insert_at += 1
+        out.insert(insert_at, line)
+    text = "\n".join(out)
+    if not text.endswith("\n"):
+        text += "\n"
+    return text
+
+
+def run_replan(root: Path, work_id: str, reason: str) -> str:
+    if not valid_work_id(work_id):
+        raise SystemExit("작업ID가 아니다")
+    if "\n" in reason or "\r" in reason:
+        raise SystemExit("이유에 줄바꿈이 있다")
+    if not reason.strip():
+        raise SystemExit("이유가 없다")
+    folder = root / ".team" / "sessions" / work_id
+    task_path = folder / "task.md"
+    log_path = folder / "log.md"
+    state_path = folder / "state.md"
+    if not task_path.is_file() or not log_path.is_file() or not state_path.is_file():
+        raise SystemExit("노트가 없다")
+    errors, _notice = plan_check(root, work_id)
+    if errors:
+        raise SystemExit("\n".join(errors))
+    with task_path.open(encoding="utf-8", newline="") as handle:
+        task_text = handle.read()
+    log_text = log_path.read_text(encoding="utf-8")
+    if criteria_scope(task_text, log_text) != "그대로":
+        raise SystemExit("완료 기준이 달라 재계획을 진행하지 않았다")
+    previous = _previous_task(root, work_id)
+    if previous is None:
+        raise SystemExit("이전 계획을 읽지 못했다")
+    changes = plan_unit_change(read_plan_units(previous), read_plan_units(task_text))
+    if not changes:
+        raise SystemExit("바뀐 단위가 없다")
+    tool = _go_tool(log_text)
+    if tool not in ("Codex", "Claude Code"):
+        raise SystemExit("도구가 아니다")
+    safe_reason = redact(reason.strip())
+    content = f"재계획 이유 {safe_reason} {changes}"
+    marker = f" 종료 {content}"
+    found = [raw for raw in log_text.splitlines() if marker in raw]
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recorded = found[-1] if found else f"{stamp} {tool} 종료 {content}"
+    state = state_path.read_text(encoding="utf-8")
+    updated = _add_decision_line(state, f"- {content}")
+    if len(updated) > STATE_LIMIT:
+        raise SystemExit("상태 파일이 상한을 넘는다")
+    if not found:
+        text = log_text
+        if text and not text.endswith("\n"):
+            text += "\n"
+        log_path.write_text(text + recorded + "\n", encoding="utf-8")
+    if updated != state:
+        state_path.write_text(updated, encoding="utf-8")
+    return recorded + "\n"
+
+
 def run_review(root: Path, work_id: str, request: str) -> str:
     if request and ISSUE_LINK.fullmatch(request) is None:
         raise SystemExit("이슈 링크 형식이 아니다")
@@ -747,6 +861,9 @@ def main(argv: list[str] | None = None) -> int:
     go = sub.add_parser("go", help="HR P 승인 기록 줄에 완료 기준 기준선을 남긴다.")
     go.add_argument("work_id")
     go.add_argument("--tool", required=True)
+    replan = sub.add_parser("replan", help="완료 기준이 그대로인 계획 단위 변경을 이유와 함께 진행한다.")
+    replan.add_argument("work_id")
+    replan.add_argument("--reason", required=True)
     review = sub.add_parser("review", help="새 요청을 알리고 제안 한 줄을 결정 칸에 올린다.")
     review.add_argument("work_id")
     review.add_argument("--request", default="")
@@ -908,6 +1025,8 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
         elif args.command == "go":
             sys.stdout.write(run_go(root, args.work_id, args.tool))
+        elif args.command == "replan":
+            sys.stdout.write(run_replan(root, args.work_id, args.reason))
         elif args.command == "review":
             sys.stdout.write(run_review(root, args.work_id, args.request))
         elif args.command == "resume":
