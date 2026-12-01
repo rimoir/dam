@@ -197,6 +197,18 @@ class MergeExecuteTest(unittest.TestCase):
         self.assertIn("이유", done.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    def test_missing_sender_line_keeps_the_merge_wording(self) -> None:
+        (self.root / ".team" / "board.md").write_text(
+            "- 15: 상태 시작, 담당 미정, 막힘 없음\n",
+            encoding="utf-8",
+        )
+        before = self.snapshot()
+        missing = self.merge()
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("보내는 쪽 현황판 줄이 없다", missing.stderr)
+        self.assertNotIn("대상 현황판", missing.stderr)
+        self.assertEqual(self.snapshot(), before)
+
     def test_bom_heading_stays_one_section_and_replan_refuses(self) -> None:
         from session_context import criteria_section
 

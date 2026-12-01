@@ -165,6 +165,25 @@ class DiscardExecuteTest(unittest.TestCase):
         self.assertIn("12", running.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    def test_missing_or_short_board_line_names_the_target(self) -> None:
+        (self.root / ".team" / "board.md").write_text(
+            "- 15: 상태 시작, 담당 미정, 막힘 없음\n",
+            encoding="utf-8",
+        )
+        before = self.snapshot()
+        missing = self.discard()
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("대상 현황판 줄이 없다", missing.stderr)
+        self.assertNotIn("보내는 쪽", missing.stderr)
+        self.assertEqual(self.snapshot(), before)
+        (self.root / ".team" / "board.md").write_text("- 12: 상태 진행\n", encoding="utf-8")
+        before = self.snapshot()
+        short = self.discard()
+        self.assertNotEqual(short.returncode, 0)
+        self.assertIn("대상 현황판 줄을 상태만 바꿀 수 없다", short.stderr)
+        self.assertNotIn("보내는 쪽", short.stderr)
+        self.assertEqual(self.snapshot(), before)
+
 
 if __name__ == "__main__":
     unittest.main()
