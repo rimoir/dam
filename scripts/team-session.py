@@ -816,6 +816,8 @@ def run_execute(
     proposal: str,
     item: str,
     now: datetime,
+    reason: str = "",
+    link: str = "",
 ) -> str:
     if kind == "합치기":
         sides = (("받는 쪽", receiver), ("보내는 쪽", sender))
@@ -1132,6 +1134,8 @@ def main(argv: list[str] | None = None) -> int:
     execute.add_argument("--proposal", required=True)
     execute.add_argument("--item", required=True)
     execute.add_argument("--now", required=True)
+    execute.add_argument("--reason", default="")
+    execute.add_argument("--link", default="")
     go = sub.add_parser("go", help="HR P 승인 기록 줄에 완료 기준 기준선을 남긴다.")
     go.add_argument("work_id")
     go.add_argument("--tool", required=True)
@@ -1313,6 +1317,8 @@ def main(argv: list[str] | None = None) -> int:
                     proposal=args.proposal,
                     item=args.item,
                     now=moment,
+                    reason=args.reason,
+                    link=args.link,
                 )
             )
         elif args.command == "go":
