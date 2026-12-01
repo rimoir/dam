@@ -145,8 +145,17 @@ def acceptance_from_body(body: str) -> tuple[str, ...]:
     return tuple(items)
 
 
+def is_one_line(text: str) -> bool:
+    if text == "":
+        return True
+    return text.splitlines() == [text]
+
+
 def one_line(text: str) -> str:
-    return redact(text).replace("\r", " ").replace("\n", " ").strip()
+    cleaned = redact(text).replace("\r", " ").replace("\n", " ")
+    if is_one_line(cleaned):
+        return cleaned.strip()
+    return " ".join(cleaned.splitlines()).strip()
 
 
 def default_runner(args: list[str], stdin: str | None = None) -> GhResult:

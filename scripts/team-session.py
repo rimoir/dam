@@ -23,6 +23,7 @@ from issue_tracker import (  # noqa: E402
     IssueRecord,
     IssueTrackerError,
     WorkView,
+    is_one_line,
     load_tracker,
     redact,
 )
@@ -725,7 +726,7 @@ def _add_decision_line(state: str, line: str) -> str:
 def run_replan(root: Path, work_id: str, reason: str) -> str:
     if not valid_work_id(work_id):
         raise SystemExit("작업ID가 아니다")
-    if "\n" in reason or "\r" in reason:
+    if not is_one_line(reason):
         raise SystemExit("이유에 줄바꿈이 있다")
     if not reason.strip():
         raise SystemExit("이유가 없다")
