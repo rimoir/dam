@@ -836,11 +836,32 @@ def _unapproved(body: str, moving: list[str]) -> list[str]:
     return list(moving)
 
 
-def _has_work(segment: str, label: str, work_id: str) -> bool:
-    return (
-        re.search(rf"{re.escape(label)}: 작업 {re.escape(work_id)}(?!\S)", segment)
-        is not None
-    )
+_FIELD_KEYS = (
+    "종류",
+    "작업",
+    "받는 쪽",
+    "보내는 쪽",
+    "신호 근거",
+    "이유",
+    "되돌리는 법",
+    "넓어지는 범위",
+)
+
+
+def _header_fields(segment: str) -> dict[str, str]:
+    head = segment.split(_SCOPE_MARK, 1)[0]
+    found_at: list[tuple[int, str, int]] = []
+    for key in _FIELD_KEYS:
+        token = f"{key}:"
+        at = head.find(token)
+        if at != -1:
+            found_at.append((at, key, at + len(token)))
+    found_at.sort()
+    fields: dict[str, str] = {}
+    for index, (_at, key, value_at) in enumerate(found_at):
+        end = found_at[index + 1][0] if index + 1 < len(found_at) else len(head)
+        fields[key] = head[value_at:end].strip()
+    return fields
 
 
 def _raw_criteria(task: str) -> list[str]:
@@ -875,10 +896,11 @@ def scope_refusal(root: Path, receiver: str, sender: str, proposal: str, item: s
     if index >= len(segments):
         return "승인된 제안 항목이 없다"
     segment = segments[index]
+    fields = _header_fields(segment)
     if (
-        re.search(r"종류: 합치기(?!\S)", segment) is None
-        or not _has_work(segment, "받는 쪽", receiver)
-        or not _has_work(segment, "보내는 쪽", sender)
+        fields.get("종류") != "합치기"
+        or fields.get("받는 쪽") != f"작업 {receiver}"
+        or fields.get("보내는 쪽") != f"작업 {sender}"
     ):
         return "승인된 제안 항목이 이 합치기가 아니다"
     missing = _unapproved(_scope_body(segment), moving)
