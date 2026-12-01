@@ -18,7 +18,7 @@ SHORTEN = "상한을 넘었다. 상태 파일 또는 시작 주입을 줄여라.
 
 
 def stall_log() -> str:
-    stamp = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = (datetime.now(timezone.utc) - timedelta(hours=72)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return f"{stamp} Codex 시작 그대로\n"
 
 

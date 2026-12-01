@@ -25,17 +25,17 @@ def plan(*paths: str) -> str:
 
 
 class ReviewCandidatesTest(unittest.TestCase):
-    def test_stall_is_only_past_24_hours(self) -> None:
+    def test_stall_includes_72_hours(self) -> None:
         from review_candidates import OpenWork, find_signals
 
         works = (
-            OpenWork("1", plan("a.py"), log_at(NOW - timedelta(hours=24, seconds=1))),
-            OpenWork("2", plan("b.py"), log_at(NOW - timedelta(hours=24))),
-            OpenWork("3", plan("c.py"), log_at(NOW - timedelta(hours=23, minutes=59))),
+            OpenWork("1", plan("a.py"), log_at(NOW - timedelta(hours=72, seconds=1))),
+            OpenWork("2", plan("b.py"), log_at(NOW - timedelta(hours=72))),
+            OpenWork("3", plan("c.py"), log_at(NOW - timedelta(hours=71, minutes=59))),
             OpenWork("4", plan("d.py"), "시각이 없는 줄\n"),
         )
         signals = find_signals(works, NOW)
-        self.assertEqual(signals.stalled, ("1",))
+        self.assertEqual(signals.stalled, ("1", "2"))
         self.assertEqual(signals.overlaps, ())
 
     def test_directory_overlap_ignores_input_order(self) -> None:

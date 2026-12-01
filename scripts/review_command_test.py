@@ -16,7 +16,7 @@ REQUEST = "https://github.com/rimoir/dam/issues/3"
 
 
 def stall_log() -> str:
-    stamp = (NOW - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = (NOW - timedelta(hours=72)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return f"{stamp} Codex 시작 그대로\n"
 
 
