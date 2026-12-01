@@ -643,7 +643,9 @@ def run_go(root: Path, work_id: str, tool: str) -> str:
     log_path = folder / "log.md"
     if not task_path.is_file() or not log_path.is_file():
         raise SystemExit("노트가 없다")
-    digest = criteria_baseline(criteria_section(task_path.read_text(encoding="utf-8")))
+    with task_path.open(encoding="utf-8", newline="") as handle:
+        task_text = handle.read()
+    digest = criteria_baseline(criteria_section(task_text))
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = f"{stamp} {tool} go 승인 기준선 {digest}"
     text = log_path.read_text(encoding="utf-8")

@@ -385,8 +385,35 @@ def log_has_go(text: str) -> bool:
 _BASELINE = re.compile(r"기준선 ([0-9a-f]{12})\b")
 
 
+def _raw_section(text: str, heading: str) -> str:
+    index = 0
+    size = len(text)
+    start = None
+    while index <= size:
+        end = index
+        while end < size and text[end] not in "\r\n":
+            end += 1
+        line = text[index:end]
+        newline = 0
+        if end < size and text[end] == "\r":
+            newline = 2 if end + 1 < size and text[end + 1] == "\n" else 1
+        elif end < size and text[end] == "\n":
+            newline = 1
+        if start is None:
+            if line.strip() == heading:
+                start = end + newline
+        elif line.startswith("## "):
+            return text[start:index]
+        if newline == 0:
+            break
+        index = end + newline
+    if start is None:
+        return ""
+    return text[start:]
+
+
 def criteria_section(task: str) -> str:
-    return _named_section(task, "## 완료 기준")
+    return _raw_section(task, "## 완료 기준")
 
 
 def criteria_baseline(section: str) -> str:
