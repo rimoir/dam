@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 INJECT_LIMIT = 4000
@@ -488,6 +489,78 @@ def blocked_finished_units(
 
 def log_has_go(text: str) -> bool:
     return _has_go(text)
+
+
+_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def _approval_tokens(line: str) -> list[str] | None:
+    parts = line.split()
+    if len(parts) >= 4 and parts[1] == "Claude" and parts[2] == "Code" and parts[3] == "재개":
+        rest = parts[4:]
+    elif len(parts) >= 3 and parts[1] == "Codex" and parts[2] == "재개":
+        rest = parts[3:]
+    else:
+        return None
+    if not rest or rest[0] != "승인":
+        return None
+    return rest[1:]
+
+
+def _field(tokens: list[str], key: str) -> str:
+    if key not in tokens:
+        return ""
+    index = tokens.index(key)
+    if index + 1 >= len(tokens):
+        return ""
+    return tokens[index + 1]
+
+
+def _line_gaps(tokens: list[str], proposal: str, item: str, now: datetime) -> tuple[str, ...]:
+    missing: list[str] = []
+    if not _field(tokens, "사람"):
+        missing.append("사람")
+    when = _field(tokens, "시각")
+    if _STAMP.fullmatch(when) is None:
+        missing.append("시각")
+    else:
+        moment = datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        if moment > now:
+            missing.append("시각이 아직 아니다")
+    got_proposal = _field(tokens, "제안")
+    got_item = _field(tokens, "항목")
+    if not proposal or not got_proposal or got_proposal != proposal:
+        missing.append("제안")
+    if not item or not got_item or got_item != item:
+        missing.append("항목")
+    return tuple(missing)
+
+
+def approval_gaps(log_text: str, proposal: str, item: str, now: datetime) -> tuple[str, ...]:
+    if not proposal or not item:
+        missing: list[str] = []
+        if not proposal:
+            missing.append("제안")
+        if not item:
+            missing.append("항목")
+        return tuple(missing)
+    last_gaps: tuple[str, ...] | None = None
+    matched_gaps: tuple[str, ...] | None = None
+    for line in log_text.splitlines():
+        tokens = _approval_tokens(line)
+        if tokens is None:
+            continue
+        gaps = _line_gaps(tokens, proposal, item, now)
+        if not gaps:
+            return ()
+        last_gaps = gaps
+        if _field(tokens, "제안") == proposal and _field(tokens, "항목") == item:
+            matched_gaps = gaps
+    if matched_gaps is not None:
+        return matched_gaps
+    if last_gaps is None:
+        return ("승인 기록",)
+    return last_gaps
 
 
 _BASELINE = re.compile(r"기준선 ([0-9a-f]{12})\b")
