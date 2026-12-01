@@ -642,6 +642,16 @@ def _fit_proposal(state: str, segments: tuple[str, ...], board_len: int) -> tupl
     return None, reason
 
 
+def _gap_text(gaps: tuple[str, ...]) -> str:
+    missing = [gap for gap in gaps if gap != "시각이 아직 아니다"]
+    parts: list[str] = []
+    if missing:
+        parts.append(f"{', '.join(missing)}이 없다")
+    if "시각이 아직 아니다" in gaps:
+        parts.append("시각이 아직 아니다")
+    return ", ".join(parts)
+
+
 def run_execute(
     root: Path,
     kind: str,
@@ -671,7 +681,7 @@ def run_execute(
             continue
         gaps = approval_gaps(path.read_text(encoding="utf-8"), proposal, item, now)
         if gaps:
-            problems.append(f"{label} {work_id} 로그에 {', '.join(gaps)}이 없다")
+            problems.append(f"{label} {work_id} 로그에 {_gap_text(gaps)}")
     if problems:
         raise SystemExit("\n".join(problems))
     return "통과\n"

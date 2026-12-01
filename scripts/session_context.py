@@ -516,20 +516,7 @@ def _field(tokens: list[str], key: str) -> str:
     return tokens[index + 1]
 
 
-def approval_gaps(log_text: str, proposal: str, item: str, now: datetime) -> tuple[str, ...]:
-    chosen: list[str] | None = None
-    fallback: list[str] | None = None
-    for line in log_text.splitlines():
-        tokens = _approval_tokens(line)
-        if tokens is None:
-            continue
-        fallback = tokens
-        if _field(tokens, "제안") == proposal and _field(tokens, "항목") == item:
-            chosen = tokens
-            break
-    if chosen is None and fallback is None:
-        return ("승인 기록",)
-    tokens = chosen if chosen is not None else fallback
+def _line_gaps(tokens: list[str], proposal: str, item: str, now: datetime) -> tuple[str, ...]:
     missing: list[str] = []
     if not _field(tokens, "사람"):
         missing.append("사람")
@@ -539,12 +526,41 @@ def approval_gaps(log_text: str, proposal: str, item: str, now: datetime) -> tup
     else:
         moment = datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         if moment > now:
-            missing.append("시각")
-    if _field(tokens, "제안") != proposal:
+            missing.append("시각이 아직 아니다")
+    got_proposal = _field(tokens, "제안")
+    got_item = _field(tokens, "항목")
+    if not proposal or not got_proposal or got_proposal != proposal:
         missing.append("제안")
-    if _field(tokens, "항목") != item:
+    if not item or not got_item or got_item != item:
         missing.append("항목")
     return tuple(missing)
+
+
+def approval_gaps(log_text: str, proposal: str, item: str, now: datetime) -> tuple[str, ...]:
+    if not proposal or not item:
+        missing: list[str] = []
+        if not proposal:
+            missing.append("제안")
+        if not item:
+            missing.append("항목")
+        return tuple(missing)
+    last_gaps: tuple[str, ...] | None = None
+    matched_gaps: tuple[str, ...] | None = None
+    for line in log_text.splitlines():
+        tokens = _approval_tokens(line)
+        if tokens is None:
+            continue
+        gaps = _line_gaps(tokens, proposal, item, now)
+        if not gaps:
+            return ()
+        last_gaps = gaps
+        if _field(tokens, "제안") == proposal and _field(tokens, "항목") == item:
+            matched_gaps = gaps
+    if matched_gaps is not None:
+        return matched_gaps
+    if last_gaps is None:
+        return ("승인 기록",)
+    return last_gaps
 
 
 _BASELINE = re.compile(r"기준선 ([0-9a-f]{12})\b")
