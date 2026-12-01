@@ -235,6 +235,132 @@ class UndoExecuteTest(unittest.TestCase):
         self.assertIn("식별", broken.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    def _replace_original_status(self, word: str) -> None:
+        path = self.root / ".team" / "sessions" / "12" / "result.md"
+        text = path.read_text(encoding="utf-8")
+        lines: list[str] = []
+        replaced = False
+        for raw in text.splitlines(keepends=True):
+            bare = raw.rstrip("\r\n")
+            ending = raw[len(bare) :]
+            stripped = bare.strip()
+            body = stripped[2:].strip() if stripped.startswith("- ") else stripped
+            if not replaced and body.startswith("원래 상태:"):
+                indent = bare[: len(bare) - len(bare.lstrip(" \t"))]
+                mark = "- " if stripped.startswith("- ") else ""
+                lines.append(f"{indent}{mark}원래 상태: {word}{ending}")
+                replaced = True
+                continue
+            lines.append(raw)
+        self.assertTrue(replaced)
+        path.write_text("".join(lines), encoding="utf-8")
+
+    def test_reason_text_does_not_override_the_recorded_status(self) -> None:
+        discarded = run(
+            self.root,
+            "execute",
+            "버리기",
+            "--work",
+            "12",
+            "--proposal",
+            "3",
+            "--item",
+            "1",
+            "--now",
+            NOW,
+            "--reason",
+            "원래 상태: 폭탄",
+            "--link",
+            EVIDENCE,
+        )
+        self.assertEqual(discarded.returncode, 0, discarded.stderr)
+        revived = self.undo()
+        self.assertEqual(revived.returncode, 0, revived.stderr)
+        board = (self.root / ".team" / "board.md").read_text(encoding="utf-8")
+        self.assertIn("- 12: 상태 진행,", board)
+        self.assertNotIn("폭탄", board)
+
+    def test_reason_mention_of_a_source_stays_a_discard(self) -> None:
+        discarded = run(
+            self.root,
+            "execute",
+            "버리기",
+            "--work",
+            "12",
+            "--proposal",
+            "3",
+            "--item",
+            "1",
+            "--now",
+            NOW,
+            "--reason",
+            "메모 (작업 12에서) 참고",
+            "--link",
+            EVIDENCE,
+        )
+        self.assertEqual(discarded.returncode, 0, discarded.stderr)
+        revived = self.undo()
+        self.assertEqual(revived.returncode, 0, revived.stderr)
+        board = (self.root / ".team" / "board.md").read_text(encoding="utf-8")
+        self.assertIn("- 12: 상태 진행,", board)
+        self.assertNotIn("상태 버림", board)
+
+    def test_invalid_status_word_writes_nothing(self) -> None:
+        for word in ("진행,주입", "진행 중", "폭탄", "버림", "합침(15)"):
+            self.tearDown()
+            self.setUp()
+            discarded = self.discard()
+            self.assertEqual(discarded.returncode, 0, discarded.stderr)
+            self._replace_original_status(word)
+            before = self.snapshot()
+            refused = self.undo()
+            self.assertNotEqual(refused.returncode, 0, word)
+            self.assertEqual(self.snapshot(), before, word)
+
+    def test_open_or_mismatched_board_writes_nothing(self) -> None:
+        discarded = self.discard()
+        self.assertEqual(discarded.returncode, 0, discarded.stderr)
+        first = self.undo()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        before = self.snapshot()
+        again = self.undo()
+        self.assertNotEqual(again.returncode, 0)
+        self.assertEqual(self.snapshot(), before)
+        log = (self.root / ".team" / "sessions" / "12" / "log.md").read_text(encoding="utf-8")
+        self.assertEqual(log.count("되살림"), 1)
+        self.tearDown()
+        self.setUp()
+        discarded = self.discard()
+        self.assertEqual(discarded.returncode, 0, discarded.stderr)
+        board_path = self.root / ".team" / "board.md"
+        board_path.write_text(
+            board_path.read_text(encoding="utf-8").replace("상태 버림", "상태 합침(15)"),
+            encoding="utf-8",
+        )
+        before = self.snapshot()
+        mismatched = self.undo()
+        self.assertNotEqual(mismatched.returncode, 0)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_crlf_task_and_board_keep_their_endings(self) -> None:
+        merged = self.merge()
+        self.assertEqual(merged.returncode, 0, merged.stderr)
+        task_path = self.root / ".team" / "sessions" / "15" / "task.md"
+        board_path = self.root / ".team" / "board.md"
+        task_path.write_bytes(task_path.read_bytes().replace(b"\n", b"\r\n"))
+        board_path.write_bytes(board_path.read_bytes().replace(b"\n", b"\r\n"))
+        revived = self.undo()
+        self.assertEqual(revived.returncode, 0, revived.stderr)
+        task = task_path.read_bytes()
+        board = board_path.read_bytes()
+        self.assertIn(b"\r\n", task)
+        self.assertNotIn(b"\n", task.replace(b"\r\n", b""))
+        self.assertNotIn("(작업 12에서)".encode(), task)
+        self.assertIn("- 기존".encode(), task)
+        self.assertIn(b"\r\n", board)
+        self.assertNotIn(b"\n", board.replace(b"\r\n", b""))
+        self.assertIn("- 12: 상태 진행,".encode(), board)
+
 
 if __name__ == "__main__":
     unittest.main()
