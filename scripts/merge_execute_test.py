@@ -193,8 +193,8 @@ class MergeExecuteTest(unittest.TestCase):
             "--now",
             NOW,
         )
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("통과", done.stdout)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("이유", done.stderr)
         self.assertEqual(self.snapshot(), before)
 
     def test_bom_heading_stays_one_section_and_replan_refuses(self) -> None:
