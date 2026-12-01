@@ -263,6 +263,39 @@ class MergeScopeTest(unittest.TestCase):
             moved = (self.root / ".team" / "sessions" / "12" / "task.md").read_text(encoding="utf-8")
             self.assertIn(f"- (작업 15에서) {criterion}\n", moved)
 
+    def test_work_id_inside_a_criterion_is_not_the_field(self) -> None:
+        criterion = "보내는 쪽: 작업 15 메모"
+        (self.root / ".team" / "sessions" / "15" / "task.md").write_text(
+            f"# 작업 15\n\n## 완료 기준\n\n- {criterion}\n\n## 계획\n\n"
+            "- 남김 | 없음 | a.py | python3 a_test.py\n",
+            encoding="utf-8",
+        )
+        (self.root / ".team" / "sessions" / "12" / "state.md").write_text(
+            "# 상태 12\n\n## 결정\n\n- 재검토 제안: 종류: 합치기 받는 쪽: 작업 12 "
+            "보내는 쪽: 작업 150 넓어지는 범위: 받는 쪽 작업 12에 옮겨 오는 완료 기준 "
+            f"- {criterion}\n",
+            encoding="utf-8",
+        )
+        before = self.snapshot()
+        done = run(
+            self.root,
+            "execute",
+            "합치기",
+            "--receiver",
+            "12",
+            "--sender",
+            "15",
+            "--proposal",
+            "3",
+            "--item",
+            "1",
+            "--now",
+            NOW,
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("승인된 제안 항목이 이 합치기가 아니다", done.stderr)
+        self.assertEqual(self.snapshot(), before)
+
 
 if __name__ == "__main__":
     unittest.main()
