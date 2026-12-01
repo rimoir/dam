@@ -18,6 +18,23 @@ SENDER = "12"
 RECEIVER = "15"
 
 
+def git(root: Path, *args: str) -> None:
+    env = os.environ.copy()
+    env["GIT_AUTHOR_NAME"] = "Test"
+    env["GIT_AUTHOR_EMAIL"] = "test@example.com"
+    env["GIT_COMMITTER_NAME"] = "Test"
+    env["GIT_COMMITTER_EMAIL"] = "test@example.com"
+    done = subprocess.run(
+        ["git", "-C", str(root), *args],
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise AssertionError(done.stderr or done.stdout)
+
+
 def run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["TEAM_ROOT"] = str(root)
@@ -179,6 +196,58 @@ class MergeExecuteTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("통과", done.stdout)
         self.assertEqual(self.snapshot(), before)
+
+    def test_bom_heading_stays_one_section_and_replan_refuses(self) -> None:
+        from session_context import criteria_section
+
+        task = "\ufeff## 완료 기준\n\n- 기존\n\n## 계획\n\n- 남김 | 없음 | b.py | python3 b_test.py\n"
+        (self.receiver / "task.md").write_text(task, encoding="utf-8")
+        (self.receiver / "state.md").write_text(
+            "모드: 기능\n\n# 상태 15\n\n## 지금 상태\n\n시작\n\n"
+            "## 결정\n\n- (아직 없음)\n\n## 다음 할 일\n\n기다린다.\n",
+            encoding="utf-8",
+        )
+        git(self.root, "init", "-b", "feature/15")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-m", "기준")
+        approved = run(self.root, "go", RECEIVER, "--tool", "Codex")
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        done = self.merge()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        merged = (self.receiver / "task.md").read_text(encoding="utf-8")
+        self.assertEqual(merged.count("## 완료 기준"), 1)
+        section = criteria_section(merged)
+        self.assertIsNotNone(section)
+        self.assertIn("- (작업 12에서) 하나", section or "")
+        path = self.receiver / "task.md"
+        path.write_text(
+            merged.replace(
+                "- 남김 | 없음 | b.py | python3 b_test.py\n",
+                "- 남김 | 없음 | b.py | python3 b_test.py\n"
+                "- 추가 | 없음 | c.py | python3 c_test.py\n",
+            ),
+            encoding="utf-8",
+        )
+        log_before = (self.receiver / "log.md").read_text(encoding="utf-8")
+        refused = run(self.root, "replan", RECEIVER, "--reason", "단위를 더한다")
+        self.assertNotEqual(refused.returncode, 0, refused.stdout)
+        self.assertIn("HR P 승인이 필요하다", refused.stderr)
+        self.assertNotIn("종료 재계획", (self.receiver / "log.md").read_text(encoding="utf-8"))
+        self.assertEqual((self.receiver / "log.md").read_text(encoding="utf-8"), log_before)
+
+    def test_undo_sentence_names_the_moved_line_prefix(self) -> None:
+        done = self.merge()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = (self.sender / "result.md").read_text(encoding="utf-8")
+        self.assertIn("`- (작업 12에서)`로 시작하는 줄", result)
+        moved = [
+            line
+            for line in (self.receiver / "task.md").read_text(encoding="utf-8").splitlines()
+            if "하나" in line or "둘" in line
+        ]
+        self.assertTrue(moved)
+        for line in moved:
+            self.assertTrue(line.startswith("- (작업 12에서)"))
 
 
 if __name__ == "__main__":
