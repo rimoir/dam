@@ -2,6 +2,7 @@
 """완료 기준이 바뀌면 재계획은 쓰지 않고 승인 기록 줄을 다시 남기게 한다."""
 
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -176,6 +177,96 @@ class ReplanScopeTest(unittest.TestCase):
         self.write_criteria("- 하나\n- 둘\n")
         decision = admit_work(self.root, "125", selected=["없는단위"])
         self.assertIn("계획에 없는 단위다: 없는단위", decision["reason"])
+
+    def _command(self, stderr: str) -> list[str]:
+        found = ""
+        for line in stderr.splitlines():
+            if "python3" not in line or "team-session.py" not in line or " go " not in line:
+                continue
+            chunk = line[line.index("python3") :]
+            if " 로 " in chunk:
+                chunk = chunk.split(" 로 ", 1)[0]
+            found = chunk.strip()
+        self.assertNotEqual(found, "", stderr)
+        return shlex.split(found)
+
+    def _run_command(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        env = os.environ.copy()
+        env["TEAM_ROOT"] = str(self.root)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env.pop("GITHUB_HEAD_REF", None)
+        return subprocess.run(
+            argv,
+            cwd=ROOT,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def test_spaced_tool_command_runs_as_printed(self) -> None:
+        approved = run(self.root, "go", "125", "--tool", "Claude Code")
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        self.write_criteria("- 한개\n- 둘\n")
+        refused = run(self.root, "replan", "125", "--reason", "글자를 고친다")
+        self.assertNotEqual(refused.returncode, 0)
+        argv = self._command(refused.stderr)
+        self.assertEqual(argv[argv.index("--tool") + 1], "Claude Code")
+        before = (self.folder / "log.md").read_text(encoding="utf-8").count(" 기준선 ")
+        done = self._run_command(argv)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        after = (self.folder / "log.md").read_text(encoding="utf-8")
+        self.assertEqual(after.count(" 기준선 "), before + 1)
+        self.assertIn("Claude Code go 승인 기준선 ", after)
+
+    def test_missing_criteria_section_says_to_write_it_before_go(self) -> None:
+        text = (self.folder / "task.md").read_text(encoding="utf-8")
+        text = text.replace("## 완료 기준\n\n- 하나\n- 둘\n\n", "")
+        (self.folder / "task.md").write_text(text, encoding="utf-8")
+        log = (self.folder / "log.md").read_text(encoding="utf-8")
+        state = (self.folder / "state.md").read_text(encoding="utf-8")
+        task = (self.folder / "task.md").read_bytes()
+        refused = run(self.root, "replan", "125", "--reason", "칸이 없다")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("## 완료 기준", refused.stderr)
+        self.assertIn("먼저", refused.stderr)
+        self.assert_unwritten(log, state, task)
+        argv = self._command(refused.stderr)
+        early = self._run_command(argv)
+        self.assertNotEqual(early.returncode, 0)
+        self.assertIn("완료 기준 칸이 없다", early.stderr)
+        self.assertEqual((self.folder / "log.md").read_text(encoding="utf-8"), log)
+        (self.folder / "task.md").write_text(
+            "# 작업 125\n\n## 완료 기준\n\n- 하나\n\n## 계획\n\n" + PLAN,
+            encoding="utf-8",
+        )
+        done = self._run_command(argv)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertGreater(
+            (self.folder / "log.md").read_text(encoding="utf-8").count(" 기준선 "),
+            log.count(" 기준선 "),
+        )
+
+    def test_crlf_head_still_names_the_changed_line(self) -> None:
+        body = (
+            "# 작업 125\r\n\r\n## 완료 기준\r\n\r\n- 하나\r\n- 둘\r\n\r\n## 계획\r\n\r\n"
+            + PLAN.replace("\n", "\r\n")
+        )
+        (self.folder / "task.md").write_bytes(body.encode("utf-8"))
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-m", "캐리지 리턴")
+        approved = run(self.root, "go", "125", "--tool", "Codex")
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        edited = body.replace("- 하나\r\n", "- 한개\r\n", 1)
+        (self.folder / "task.md").write_bytes(edited.encode("utf-8"))
+        log = (self.folder / "log.md").read_text(encoding="utf-8")
+        state = (self.folder / "state.md").read_text(encoding="utf-8")
+        task = (self.folder / "task.md").read_bytes()
+        refused = run(self.root, "replan", "125", "--reason", "한 줄을 고친다")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("빠진 줄: - 하나", refused.stderr)
+        self.assertIn("더한 줄: - 한개", refused.stderr)
+        self.assert_unwritten(log, state, task)
 
 
 if __name__ == "__main__":
