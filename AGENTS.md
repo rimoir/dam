@@ -35,3 +35,5 @@
 - Codex가 남기는 state.md와 log.md는 Claude Code와 같은 칸이다 (https://github.com/rimoir/dam/issues/3).
 - Codex를 열어도, 그 다음 Claude Code로 다시 열어도 첫 답 세 줄은 같다. 재개 줄의 도구는 연 도구 이름이다.
 - 이 이어받기는 README의 Codex 절과 저장소 안 SessionStart 훅으로 된다. 훅은 `.claude/settings.json`과 `.codex/hooks.json`만 두고, 실패해도 세션 시작을 막지 않는다. Codex에서 훅 파일이 바뀌면 README의 신뢰 검토를 거친다 (https://github.com/rimoir/dam/issues/42).
+
+규칙 시험용 줄입니다. 합치지 않습니다.
